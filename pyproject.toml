@@ -32,6 +32,7 @@ packages = ["src/tarsky"]
 pythonpath = ["src"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+addopts = "-p no:cacheprovider"
 filterwarnings = [
   "ignore:'asyncio.get_event_loop_policy'.*:DeprecationWarning:pytest_asyncio.*",
   "ignore:'asyncio.set_event_loop_policy'.*:DeprecationWarning:pytest_asyncio.*",
