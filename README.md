@@ -27,9 +27,23 @@ ranked candidates. It does not start a run or create an order.
 
 ## Run The API
 
+Build the operator dashboard once:
+
+```powershell
+Set-Location web
+npm.cmd install
+npm.cmd run build
+Set-Location ..
+```
+
+Then start Tarsky:
+
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn tarsky.main:app --host 127.0.0.1 --port 8800
 ```
+
+Open `http://127.0.0.1:8800/` for the control room. The API and dashboard
+share the same local process.
 
 Useful endpoints:
 
@@ -41,9 +55,15 @@ Useful endpoints:
 - `GET /api/runs/active`
 - `GET /api/dashboard`
 - `POST /api/cycles/run-once`
+- `GET /api/engines`
+- `PATCH /api/engines/{engine_id}`
 
 The scheduler evaluates the latest closed 15-minute cycle at minutes
 `0,15,30,45`. Only one run can hold the active lease.
+
+Milk, Krieg, Blitz, Original TARS, and Learning TARS are selectable workers.
+Engine changes made during a run take effect on the next closed cycle. Tarsky
+loads them through isolated adapters and does not modify their source trees.
 
 Example paper run:
 

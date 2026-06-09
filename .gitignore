@@ -8,4 +8,7 @@ __pycache__/
 *.sqlite3
 data/
 web/node_modules/
+web/.npm-cache/
+web/.npmrc
 web/.next/
+web/dist/
