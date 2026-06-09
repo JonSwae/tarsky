@@ -1,0 +1,88 @@
+{
+  "agents": [
+    {
+      "id": "milk",
+      "root": "${HOME}/Desktop/vicds/Milk",
+      "entrypoint": "client/src/ta.js",
+      "runtime": "node",
+      "exclude": [
+        ".git",
+        "node_modules",
+        "dist",
+        "build",
+        "coverage",
+        "cache"
+      ]
+    },
+    {
+      "id": "blitz",
+      "root": "${WORKSPACE}/Blitz",
+      "entrypoint": "blitz_trader.py",
+      "runtime": "python",
+      "exclude": [
+        ".venv-kronos",
+        "__pycache__",
+        "outputs",
+        "state",
+        "ui"
+      ]
+    },
+    {
+      "id": "krieg",
+      "root": "${WORKSPACE}/Krieg",
+      "entrypoint": "krieg_trader.py",
+      "runtime": "python",
+      "exclude": [
+        ".venv",
+        ".venv-kronos",
+        "__pycache__",
+        "external",
+        "outputs"
+      ]
+    },
+    {
+      "id": "original_tars",
+      "root": "${WORKSPACE}/TARS",
+      "entrypoint": "tars_backtest.py",
+      "runtime": "python",
+      "exclude": [
+        ".edge-headless",
+        ".edge-headless-learning",
+        ".edge-headless-loaded",
+        ".edge-headless-mobile",
+        ".edge-headless-mobile-2",
+        ".edge-headless-mode",
+        ".venv",
+        "__pycache__",
+        "backtests",
+        "cache",
+        "learning",
+        "memory",
+        "runs",
+        "vendor"
+      ]
+    },
+    {
+      "id": "learning_tars",
+      "root": "${WORKSPACE}/TARS",
+      "entrypoint": "tars_learning.py",
+      "runtime": "python",
+      "exclude": [
+        ".edge-headless",
+        ".edge-headless-learning",
+        ".edge-headless-loaded",
+        ".edge-headless-mobile",
+        ".edge-headless-mobile-2",
+        ".edge-headless-mode",
+        ".venv",
+        "__pycache__",
+        "backtests",
+        "cache",
+        "learning",
+        "memory",
+        "runs",
+        "vendor"
+      ]
+    }
+  ]
+}

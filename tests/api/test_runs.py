@@ -59,3 +59,24 @@ def test_start_rejects_live_flags_and_credentials():
     response = client.post("/api/runs/start", json=payload)
 
     assert response.status_code == 422
+
+
+def test_engine_can_be_enabled_after_run_starts():
+    client = make_client()
+    start = client.post(
+        "/api/runs/start",
+        json={
+            "budget_mode": "portfolio",
+            "amount": "10000",
+            "engine_ids": ["milk"],
+        },
+    )
+    assert start.status_code == 201
+
+    response = client.patch("/api/engines/krieg", json={"enabled": True})
+
+    assert response.status_code == 200
+    assert response.json()["engine_id"] == "krieg"
+    assert response.json()["enabled"] is True
+    engines = client.get("/api/engines").json()
+    assert set(engines["enabled_engine_ids"]) == {"milk", "krieg"}

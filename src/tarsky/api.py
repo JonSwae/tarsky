@@ -58,6 +58,12 @@ class StartRunRequest(BaseModel):
         return list(dict.fromkeys(symbol.strip().upper() for symbol in symbols))
 
 
+class EngineToggleRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+
+
 def create_app(
     *,
     settings: Settings | None = None,
@@ -129,6 +135,25 @@ def create_app(
     @app.get("/api/dashboard")
     def dashboard() -> dict[str, object]:
         return runtime.dashboard()
+
+    @app.get("/api/engines")
+    def engines() -> dict[str, object]:
+        try:
+            return runtime.engine_status()
+        except LookupError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+
+    @app.patch("/api/engines/{engine_id}")
+    def toggle_engine(
+        engine_id: str,
+        request: EngineToggleRequest,
+    ) -> dict[str, object]:
+        try:
+            return runtime.set_engine_enabled(engine_id, request.enabled)
+        except LookupError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except KeyError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
 
     @app.post("/api/cycles/run-once")
     async def run_once() -> dict[str, object]:

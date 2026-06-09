@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from tarsky.agents.factory import build_engine_registry
+from tarsky.agents.factory import ALL_ENGINE_IDS, build_engine_registry
 from tarsky.agents.performance import (
     InMemoryPerformanceRepository,
     PerformanceService,
@@ -100,6 +100,49 @@ class TarskyRuntime:
             "engines": runtime.registry.health() if runtime is not None else {},
         }
 
+    def engine_status(self) -> dict[str, Any]:
+        runtime = self._restore_active()
+        if runtime is None:
+            raise LookupError("no active Tarsky run")
+        return {
+            "enabled_engine_ids": list(runtime.config.get("engine_ids") or []),
+            "health": runtime.registry.health(),
+        }
+
+    def set_engine_enabled(self, engine_id: str, enabled: bool) -> dict[str, Any]:
+        runtime = self._restore_active()
+        if runtime is None:
+            raise LookupError("no active Tarsky run")
+        if engine_id not in runtime.registry.engine_ids():
+            raise KeyError(f"unknown engine {engine_id}")
+        interval_ms = self.settings.scan_interval_minutes * 60_000
+        effective_ms = (self._now_ms() // interval_ms + 1) * interval_ms
+        effective_cycle_id = f"{runtime.run_id}:{effective_ms}"
+        runtime.registry.set_enabled(
+            engine_id,
+            enabled,
+            effective_cycle_id=effective_cycle_id,
+        )
+        selected = set(runtime.config.get("engine_ids") or [])
+        if enabled:
+            selected.add(engine_id)
+        else:
+            selected.discard(engine_id)
+        runtime.config = {
+            **runtime.config,
+            "engine_ids": [
+                candidate for candidate in ALL_ENGINE_IDS if candidate in selected
+            ],
+        }
+        with self.database.session() as session:
+            RunRepository(session).update_config(runtime.run_id, runtime.config)
+            session.commit()
+        return {
+            "engine_id": engine_id,
+            "enabled": enabled,
+            "effective_cycle_id": effective_cycle_id,
+        }
+
     async def run_once(self) -> CycleResult:
         runtime = self._restore_active()
         if runtime is None:
@@ -134,9 +177,11 @@ class TarskyRuntime:
     def _build_active(self, run_id: str, config: dict[str, Any]) -> ActiveRuntime:
         amount = Decimal(str(config["amount"]))
         portfolio = PaperPortfolio(initial_cash=amount)
-        registry = build_engine_registry(
-            list(config.get("engine_ids") or ["original_tars"]),
-        )
+        selected = set(config.get("engine_ids") or ["original_tars"])
+        registry = build_engine_registry(list(ALL_ENGINE_IDS))
+        for engine_id in ALL_ENGINE_IDS:
+            if engine_id not in selected:
+                registry.set_enabled(engine_id, False, effective_cycle_id="")
         return ActiveRuntime(
             run_id=run_id,
             config=config,

@@ -8,6 +8,15 @@ from tarsky.agents.registry import EngineRegistry
 from tarsky.domain.models import AgentRequest, AgentSignal, Side
 
 
+ALL_ENGINE_IDS = (
+    "milk",
+    "krieg",
+    "blitz",
+    "original_tars",
+    "learning_tars",
+)
+
+
 class UnavailableEngine:
     def __init__(self, engine_id: str, reason: str) -> None:
         self.engine_id = engine_id

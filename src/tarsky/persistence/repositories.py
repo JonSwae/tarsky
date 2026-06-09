@@ -87,6 +87,14 @@ class RunRepository:
         )
         return self._session.scalar(statement)
 
+    def update_config(self, run_id: str, config: dict[str, Any]) -> RunRow:
+        run = self._session.get(RunRow, run_id)
+        if run is None:
+            raise LookupError(f"run {run_id} does not exist")
+        run.config = dict(config)
+        self._session.flush()
+        return run
+
 
 class SignalRepository:
     def __init__(self, session: Session) -> None:
