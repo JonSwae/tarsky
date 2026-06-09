@@ -65,6 +65,10 @@ class BybitPublicClient:
                 break
         return instruments
 
+    async def get_server_time_ms(self) -> int:
+        payload = await self._get("/v5/market/time", {})
+        return int(payload.get("time") or 0)
+
     async def list_tickers(self, category: MarketCategory) -> list[Ticker]:
         payload = await self._get("/v5/market/tickers", {"category": category.value})
         timestamp_ms = int(payload.get("time") or 0)

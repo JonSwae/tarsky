@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, make_url
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -15,6 +16,12 @@ class Database:
         engine_options: dict[str, object] = {}
         if url.startswith("sqlite"):
             engine_options["connect_args"] = {"check_same_thread": False}
+            database_path = make_url(url).database
+            if database_path and database_path != ":memory:":
+                Path(database_path).expanduser().resolve().parent.mkdir(
+                    parents=True,
+                    exist_ok=True,
+                )
         if url in {"sqlite:///:memory:", "sqlite+pysqlite:///:memory:"}:
             engine_options["poolclass"] = StaticPool
 

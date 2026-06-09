@@ -78,8 +78,14 @@ class TraderService:
         self.portfolio = portfolio
         self.journal = journal or NullTradingJournal()
         self.candidate_limit = candidate_limit
+        self._candle_cache: dict[
+            tuple[MarketCategory, str],
+            tuple[list[Candle], list[Candle]],
+        ] = {}
+        self._candle_semaphore = asyncio.Semaphore(5)
 
     async def run_cycle(self, cycle_time_ms: int) -> CycleResult:
+        self._candle_cache.clear()
         cycle_id = f"{self.run_id}:{cycle_time_ms}"
         with self.journal.cycle(self.run_id, cycle_id, cycle_time_ms) as journal:
             instruments, tickers = await self._load_universe()
@@ -111,7 +117,7 @@ class TraderService:
 
             pre_ranked = rank_candidates(
                 eligible,
-                limit=max(100, self.candidate_limit * 4),
+                limit=self.candidate_limit,
             )
             enriched = await asyncio.gather(
                 *(self._enrich(candidate) for candidate in pre_ranked)
@@ -267,21 +273,28 @@ class TraderService:
         self,
         candidate: Candidate,
     ) -> tuple[list[Candle], list[Candle]]:
-        candles_15m, candles_4h = await asyncio.gather(
-            self.market.get_klines(
-                candidate.category,
-                candidate.symbol,
-                15,
-                limit=200,
-            ),
-            self.market.get_klines(
-                candidate.category,
-                candidate.symbol,
-                240,
-                limit=200,
-            ),
-        )
-        return candles_15m, candles_4h
+        key = (candidate.category, candidate.symbol)
+        cached = self._candle_cache.get(key)
+        if cached is not None:
+            return cached
+        async with self._candle_semaphore:
+            candles = await asyncio.gather(
+                self.market.get_klines(
+                    candidate.category,
+                    candidate.symbol,
+                    15,
+                    limit=200,
+                ),
+                self.market.get_klines(
+                    candidate.category,
+                    candidate.symbol,
+                    240,
+                    limit=200,
+                ),
+            )
+        result = (candles[0], candles[1])
+        self._candle_cache[key] = result
+        return result
 
     async def _enrich(self, candidate: Candidate) -> Candidate:
         candles_15m, candles_4h = await self._candles(candidate)

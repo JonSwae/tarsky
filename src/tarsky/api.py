@@ -1,0 +1,156 @@
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException, status
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from tarsky.config import Settings
+from tarsky.persistence.database import Database
+from tarsky.persistence.repositories import ActiveRunExists
+from tarsky.services.runtime import TarskyRuntime
+
+
+KNOWN_ENGINES = {
+    "milk",
+    "krieg",
+    "blitz",
+    "original_tars",
+    "learning_tars",
+}
+
+
+class StartRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    budget_mode: Literal["portfolio", "fixed"] = "portfolio"
+    amount: Decimal = Field(gt=0)
+    max_leverage: Decimal = Field(default=Decimal("5"), ge=1)
+    daily_loss_pct: Decimal = Field(default=Decimal("3"), gt=0, le=100)
+    engine_ids: list[str] = Field(
+        default_factory=lambda: [
+            "milk",
+            "krieg",
+            "blitz",
+            "original_tars",
+            "learning_tars",
+        ],
+        min_length=1,
+    )
+    weighting: Literal["performance", "equal"] = "performance"
+    engine_selection: Literal["adaptive", "fixed"] = "adaptive"
+    market_selection: Literal["autonomous", "manual"] = "autonomous"
+    symbols: list[str] = Field(default_factory=list)
+
+    @field_validator("engine_ids")
+    @classmethod
+    def validate_engines(cls, engine_ids: list[str]) -> list[str]:
+        normalized = list(dict.fromkeys(item.strip().lower() for item in engine_ids))
+        unknown = set(normalized) - KNOWN_ENGINES
+        if unknown:
+            raise ValueError(f"unknown engines: {', '.join(sorted(unknown))}")
+        return normalized
+
+    @field_validator("symbols")
+    @classmethod
+    def normalize_symbols(cls, symbols: list[str]) -> list[str]:
+        return list(dict.fromkeys(symbol.strip().upper() for symbol in symbols))
+
+
+def create_app(
+    *,
+    settings: Settings | None = None,
+    database: Database | None = None,
+) -> FastAPI:
+    resolved_settings = settings or Settings()
+    resolved_database = database or Database(resolved_settings.database_url)
+    resolved_database.create_all()
+    runtime = TarskyRuntime(resolved_settings, resolved_database)
+
+    app = FastAPI(title="Tarsky", version="0.1.0")
+    app.state.settings = resolved_settings
+    app.state.database = resolved_database
+    app.state.runtime = runtime
+
+    @app.get("/api/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok", "execution_mode": "paper"}
+
+    @app.get("/api/preflight")
+    def preflight() -> dict[str, object]:
+        return {
+            "ready": True,
+            "execution_mode": "paper",
+            "bybit_data_environment": "mainnet",
+            "private_credentials_accepted": False,
+            "configured_engine_runtime": "fixture",
+        }
+
+    @app.post("/api/runs/start", status_code=status.HTTP_201_CREATED)
+    def start_run(request: StartRunRequest) -> dict[str, object]:
+        config = request.model_dump(mode="json")
+        try:
+            run = runtime.start(config)
+        except ActiveRunExists as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        return {
+            "id": run.id,
+            "status": run.status,
+            "execution_mode": "paper",
+            "config": run.config,
+        }
+
+    @app.post("/api/runs/stop")
+    def stop_run() -> dict[str, object]:
+        run = runtime.stop()
+        if run is None:
+            raise HTTPException(status_code=404, detail="no active Tarsky run")
+        return {"id": run.id, "status": run.status, "reason": run.stop_reason}
+
+    @app.post("/api/runs/emergency-stop")
+    async def emergency_stop() -> dict[str, object]:
+        run, events = await runtime.emergency_stop()
+        if run is None:
+            raise HTTPException(status_code=404, detail="no active Tarsky run")
+        return {
+            "id": run.id,
+            "status": run.status,
+            "positions_closed": len(events),
+        }
+
+    @app.get("/api/runs/active")
+    def active_run() -> dict[str, object]:
+        run = runtime.active_row()
+        if run is None:
+            raise HTTPException(status_code=404, detail="no active Tarsky run")
+        return runtime._run_payload(run)
+
+    @app.get("/api/dashboard")
+    def dashboard() -> dict[str, object]:
+        return runtime.dashboard()
+
+    @app.post("/api/cycles/run-once")
+    async def run_once() -> dict[str, object]:
+        try:
+            result = await runtime.run_once()
+        except LookupError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        return {
+            "run_id": result.run_id,
+            "cycle_id": result.cycle_id,
+            "universe_count": result.universe_count,
+            "candidates": [
+                {
+                    "symbol": candidate.symbol,
+                    "category": candidate.category.value,
+                }
+                for candidate in result.candidates
+            ],
+            "signals_evaluated": result.signals_evaluated,
+            "risk_approved": result.risk_approved,
+            "orders_created": result.orders_created,
+            "positions_opened": result.positions_opened,
+        }
+
+    return app

@@ -1,0 +1,34 @@
+from __future__ import annotations
+
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
+
+from tarsky.services.runtime import TarskyRuntime
+
+
+class TarskyScheduler:
+    def __init__(self, runtime: TarskyRuntime) -> None:
+        self.runtime = runtime
+        self.scheduler = AsyncIOScheduler(timezone="UTC")
+        self.scheduler.add_job(
+            self._run_cycle,
+            CronTrigger(minute="0,15,30,45", second=5, timezone="UTC"),
+            id="tarsky-quarter-hour-cycle",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=120,
+        )
+
+    def start(self) -> None:
+        if not self.scheduler.running:
+            self.scheduler.start()
+
+    def shutdown(self) -> None:
+        if self.scheduler.running:
+            self.scheduler.shutdown(wait=False)
+
+    async def _run_cycle(self) -> None:
+        if self.runtime.active_row() is None:
+            return
+        await self.runtime.run_once()

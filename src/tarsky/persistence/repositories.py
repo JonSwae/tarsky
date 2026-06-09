@@ -55,11 +55,22 @@ class RunRepository:
         return run
 
     def stop(self, run_id: str, reason: str) -> RunRow:
+        return self._terminate(run_id, reason, RunStatus.STOPPED)
+
+    def kill(self, run_id: str, reason: str) -> RunRow:
+        return self._terminate(run_id, reason, RunStatus.KILLED)
+
+    def _terminate(
+        self,
+        run_id: str,
+        reason: str,
+        status: RunStatus,
+    ) -> RunRow:
         run = self._session.get(RunRow, run_id)
         if run is None:
             raise LookupError(f"run {run_id} does not exist")
 
-        run.status = RunStatus.STOPPED.value
+        run.status = status.value
         run.stopped_at_ms = _now_ms()
         run.stop_reason = reason
         lease = self._session.get(ActiveRunLeaseRow, 1)

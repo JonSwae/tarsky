@@ -11,6 +11,7 @@ from tarsky.services.trader import TraderService
 class FakeBybit:
     def __init__(self, cycle_time_ms: int) -> None:
         self.cycle_time_ms = cycle_time_ms
+        self.kline_calls = 0
         self.instruments = [
             Instrument(
                 symbol="BTCUSDT" if index == 0 else f"C{index:02d}USDT",
@@ -59,6 +60,7 @@ class FakeBybit:
         limit: int = 1000,
     ):
         del category, limit
+        self.kline_calls += 1
         rising = symbol == "BTCUSDT"
         prior = Decimal("99") if rising else Decimal("101")
         latest = Decimal("100")
@@ -88,10 +90,11 @@ class FakeBybit:
 
 async def test_cycle_discovers_ranks_decides_and_opens_one_paper_position():
     cycle_time_ms = 40 * 86_400_000
+    market = FakeBybit(cycle_time_ms)
     portfolio = PaperPortfolio(initial_cash=Decimal("10000"))
     service = TraderService(
         run_id="run-1",
-        market=FakeBybit(cycle_time_ms),
+        market=market,
         engine_gateway=MomentumFixtureGateway(),
         risk_engine=RiskEngine(RiskLimits()),
         broker=PaperBroker(),
@@ -105,3 +108,4 @@ async def test_cycle_discovers_ranks_decides_and_opens_one_paper_position():
     assert result.orders_created == 1
     assert result.positions_opened == 1
     assert portfolio.get("BTCUSDT") is not None
+    assert market.kline_calls == 50
