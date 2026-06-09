@@ -1,1 +1,11 @@
 .worktrees/
+.env
+.pytest_cache/
+.ruff_cache/
+.venv/
+__pycache__/
+*.pyc
+*.sqlite3
+data/
+web/node_modules/
+web/.next/
