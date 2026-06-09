@@ -5,7 +5,9 @@ from pathlib import Path
 import pytest
 
 from tarsky.domain.models import (
+    AgentRequest,
     AgentSignal,
+    Candle,
     Candidate,
     Instrument,
     MarketCategory,
@@ -101,5 +103,44 @@ def signal_factory():
         }
         values.update(overrides)
         return AgentSignal(**values)
+
+    return build
+
+
+@pytest.fixture
+def request_factory(instrument_factory, ticker_factory):
+    def build(**overrides):
+        instrument = overrides.pop("instrument", instrument_factory())
+        ticker = overrides.pop(
+            "ticker",
+            ticker_factory(symbol=instrument.symbol, category=instrument.category),
+        )
+        candles = tuple(
+            Candle(
+                start_ms=index * 900_000,
+                interval_minutes=15,
+                open=Decimal("100") + index,
+                high=Decimal("101") + index,
+                low=Decimal("99") + index,
+                close=Decimal("100.5") + index,
+                volume=Decimal("1000"),
+                turnover=Decimal("100000"),
+            )
+            for index in range(20)
+        )
+        values = {
+            "run_id": "run-1",
+            "cycle_id": "cycle-1",
+            "cycle_time_ms": 20_000_000,
+            "instrument": instrument,
+            "ticker": ticker,
+            "candles_15m": candles,
+            "candles_4h": tuple(
+                candle.model_copy(update={"interval_minutes": 240})
+                for candle in candles
+            ),
+        }
+        values.update(overrides)
+        return AgentRequest(**values)
 
     return build
