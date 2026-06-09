@@ -1,0 +1,19 @@
+{
+  "retCode": 0,
+  "retMsg": "OK",
+  "result": {
+    "category": "spot",
+    "list": [
+      {
+        "symbol": "BTCUSDT",
+        "lastPrice": "100",
+        "bid1Price": "99.9",
+        "ask1Price": "100.1",
+        "turnover24h": "10000000",
+        "volume24h": "100000",
+        "price24hPcnt": "0.02"
+      }
+    ]
+  },
+  "time": 1234
+}

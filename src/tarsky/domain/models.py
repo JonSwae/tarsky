@@ -47,6 +47,7 @@ class Instrument(FrozenModel):
     base_coin: str = Field(min_length=1)
     quote_coin: str = Field(min_length=1)
     settle_coin: str | None = None
+    contract_type: str | None = None
     launch_time_ms: int = Field(ge=0)
     tick_size: Decimal = Field(gt=0)
     qty_step: Decimal = Field(gt=0)

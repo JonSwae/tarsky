@@ -1,0 +1,28 @@
+{
+  "retCode": 0,
+  "retMsg": "OK",
+  "result": {
+    "category": "linear",
+    "list": [
+      {
+        "symbol": "BTCUSDT",
+        "contractType": "LinearPerpetual",
+        "status": "Trading",
+        "baseCoin": "BTC",
+        "quoteCoin": "USDT",
+        "settleCoin": "USDT",
+        "launchTime": "1585526400000",
+        "leverageFilter": {"maxLeverage": "100"},
+        "priceFilter": {"tickSize": "0.1"},
+        "lotSizeFilter": {
+          "qtyStep": "0.001",
+          "minNotionalValue": "5",
+          "maxOrderQty": "1190"
+        },
+        "isPreListing": false
+      }
+    ],
+    "nextPageCursor": "next"
+  },
+  "time": 1
+}
