@@ -31,35 +31,38 @@ class JsonLineSubprocessEngine:
 
     async def evaluate(self, request: AgentRequest) -> AgentSignal:
         async with self._lock:
-            process = await self._ensure_process()
-            request_id = (
-                f"{request.cycle_id}:{request.instrument.symbol}:{self.engine_id}"
-            )
-            message = WorkerRequest(
-                id=request_id,
-                method="evaluate",
-                params={"request": request.model_dump(mode="json")},
-            )
-            assert process.stdin is not None
-            assert process.stdout is not None
-            process.stdin.write((message.model_dump_json() + "\n").encode())
-            await process.stdin.drain()
-            line = await process.stdout.readline()
-            if not line:
+            try:
+                process = await self._ensure_process()
+                request_id = (
+                    f"{request.cycle_id}:{request.instrument.symbol}:{self.engine_id}"
+                )
+                message = WorkerRequest(
+                    id=request_id,
+                    method="evaluate",
+                    params={"request": request.model_dump(mode="json")},
+                )
+                assert process.stdin is not None
+                assert process.stdout is not None
+                process.stdin.write((message.model_dump_json() + "\n").encode())
+                await process.stdin.drain()
+                line = await process.stdout.readline()
+                if not line:
+                    raise EngineWorkerError("worker stopped before responding")
+                response = WorkerResponse.model_validate_json(line)
+                if response.id != request_id:
+                    raise EngineWorkerError("worker response id mismatch")
+                if not response.ok:
+                    assert response.error is not None
+                    raise EngineWorkerError(response.error.code)
+                payload = dict(response.result or {})
+                payload.setdefault("agent_id", self.engine_id)
+                payload.setdefault("symbol", request.instrument.symbol)
+                payload.setdefault("category", request.instrument.category.value)
+                payload.setdefault("generated_at_ms", request.cycle_time_ms)
+                return AgentSignal.model_validate(payload)
+            except BaseException:
                 await self._discard_process()
-                raise EngineWorkerError("worker stopped before responding")
-            response = WorkerResponse.model_validate_json(line)
-            if response.id != request_id:
-                raise EngineWorkerError("worker response id mismatch")
-            if not response.ok:
-                assert response.error is not None
-                raise EngineWorkerError(response.error.code)
-            payload = dict(response.result or {})
-            payload.setdefault("agent_id", self.engine_id)
-            payload.setdefault("symbol", request.instrument.symbol)
-            payload.setdefault("category", request.instrument.category.value)
-            payload.setdefault("generated_at_ms", request.cycle_time_ms)
-            return AgentSignal.model_validate(payload)
+                raise
 
     async def close(self) -> None:
         await self._discard_process()
@@ -75,7 +78,7 @@ class JsonLineSubprocessEngine:
             env=environment,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
         )
         return self._process
 

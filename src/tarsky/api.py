@@ -84,7 +84,7 @@ def create_app(
             "execution_mode": "paper",
             "bybit_data_environment": "mainnet",
             "private_credentials_accepted": False,
-            "configured_engine_runtime": "fixture",
+            "configured_engine_runtime": "isolated_workers",
         }
 
     @app.post("/api/runs/start", status_code=status.HTTP_201_CREATED)
@@ -102,8 +102,8 @@ def create_app(
         }
 
     @app.post("/api/runs/stop")
-    def stop_run() -> dict[str, object]:
-        run = runtime.stop()
+    async def stop_run() -> dict[str, object]:
+        run = await runtime.stop()
         if run is None:
             raise HTTPException(status_code=404, detail="no active Tarsky run")
         return {"id": run.id, "status": run.status, "reason": run.stop_reason}

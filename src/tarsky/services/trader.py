@@ -7,6 +7,8 @@ from decimal import Decimal
 from typing import Protocol
 
 from tarsky.agents.gateway import EngineGateway
+from tarsky.agents.performance import PerformanceContext, PerformanceService
+from tarsky.agents.selector import EngineSelector
 from tarsky.domain.models import (
     AgentRequest,
     AgentSignal,
@@ -69,6 +71,9 @@ class TraderService:
         portfolio: PaperPortfolio,
         journal: TradingJournal | None = None,
         candidate_limit: int = 25,
+        selector: EngineSelector | None = None,
+        performance: PerformanceService | None = None,
+        weighting: str = "performance",
     ) -> None:
         self.run_id = run_id
         self.market = market
@@ -78,6 +83,9 @@ class TraderService:
         self.portfolio = portfolio
         self.journal = journal or NullTradingJournal()
         self.candidate_limit = candidate_limit
+        self.selector = selector or EngineSelector()
+        self.performance = performance
+        self.weighting = weighting
         self._candle_cache: dict[
             tuple[MarketCategory, str],
             tuple[list[Candle], list[Candle]],
@@ -146,10 +154,21 @@ class TraderService:
                 signals_evaluated += len(signals)
                 for signal in signals:
                     journal.signal(signal)
-                selected = self._select_signal(signals)
-                if selected is None:
+                if not signals:
                     continue
+                weights, sample_counts = self._engine_weights(
+                    signals,
+                    candidate,
+                    candles_4h,
+                )
+                selected = self.selector.select(
+                    signals,
+                    weights=weights,
+                    sample_counts=sample_counts,
+                ).to_signal()
                 journal.ensemble(selected)
+                if selected.side is Side.FLAT:
+                    continue
 
                 risk = self.risk_engine.evaluate(
                     RiskRequest(
@@ -329,13 +348,6 @@ class TraderService:
         return rates
 
     @staticmethod
-    def _select_signal(signals: list[AgentSignal]) -> AgentSignal | None:
-        actionable = [signal for signal in signals if signal.side is not Side.FLAT]
-        if not actionable:
-            return None
-        return max(actionable, key=lambda signal: (signal.confidence, signal.agent_id))
-
-    @staticmethod
     def _volatility_pct(candles: list[Candle]) -> Decimal:
         if not candles:
             return Decimal("0")
@@ -344,6 +356,56 @@ class TraderService:
             for candle in candles
         ]
         return sum(ranges, start=Decimal("0")) / Decimal(len(ranges))
+
+    def _engine_weights(
+        self,
+        signals: list[AgentSignal],
+        candidate: Candidate,
+        candles_4h: list[Candle],
+    ) -> tuple[dict[str, float] | None, dict[str, int] | None]:
+        if self.weighting != "performance" or self.performance is None:
+            return None, None
+        liquidity_tier = (
+            "high"
+            if candidate.turnover_usdt >= Decimal("100000000")
+            else "medium"
+            if candidate.turnover_usdt >= Decimal("10000000")
+            else "low"
+        )
+        regime = "range"
+        if len(candles_4h) >= 2:
+            move = abs(
+                (candles_4h[-1].close - candles_4h[0].close)
+                / candles_4h[0].close
+            )
+            if move >= Decimal("0.01"):
+                regime = "trend"
+        raw: dict[str, float] = {}
+        sample_counts: dict[str, int] = {}
+        for signal in signals:
+            context = PerformanceContext(
+                category=candidate.category,
+                liquidity_tier=liquidity_tier,
+                regime=regime,
+                direction=(
+                    signal.side if signal.side is not Side.FLAT else Side.LONG
+                ),
+            )
+            raw[signal.agent_id] = self.performance.raw_weight_for(
+                signal.agent_id,
+                context,
+            )
+            sample_counts[signal.agent_id] = self.performance.sample_count(
+                signal.agent_id,
+                context,
+            )
+        total = sum(raw.values())
+        weights = (
+            {agent_id: value / total for agent_id, value in raw.items()}
+            if total > 0
+            else None
+        )
+        return weights, sample_counts
 
     @staticmethod
     def _return_score(candles: list[Candle]) -> float:
@@ -410,5 +472,7 @@ class TraderService:
             trailing_stop_pct=Decimal("1.5"),
             liquidation_price=liquidation_price,
             opened_at_ms=timestamp_ms,
-            selected_engine_ids=(signal.agent_id,),
+            selected_engine_ids=tuple(
+                signal.diagnostics.get("selected_engine_ids", [signal.agent_id])
+            ),
         )

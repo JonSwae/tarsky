@@ -1,0 +1,8 @@
+{
+  "name": "tarsky-milk-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test normalize.test.mjs"
+  }
+}

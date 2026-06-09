@@ -4,7 +4,12 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from tarsky.agents.gateway import MomentumFixtureGateway
+from tarsky.agents.factory import build_engine_registry
+from tarsky.agents.performance import (
+    InMemoryPerformanceRepository,
+    PerformanceService,
+)
+from tarsky.agents.registry import EngineRegistry
 from tarsky.config import Settings
 from tarsky.market.bybit import BybitPublicClient
 from tarsky.paper.broker import PaperBroker
@@ -23,6 +28,8 @@ class ActiveRuntime:
     config: dict[str, Any]
     portfolio: PaperPortfolio
     monitor: PositionMonitor
+    registry: EngineRegistry
+    performance: PerformanceService
 
 
 class TarskyRuntime:
@@ -38,7 +45,7 @@ class TarskyRuntime:
         self._active = self._build_active(run.id, config)
         return run
 
-    def stop(self, reason: str = "manual") -> Any | None:
+    async def stop(self, reason: str = "manual") -> Any | None:
         with self.database.session() as session:
             repository = RunRepository(session)
             active = repository.active()
@@ -46,6 +53,8 @@ class TarskyRuntime:
                 return None
             stopped = repository.stop(active.id, reason)
             session.commit()
+        if self._active is not None:
+            await self._active.registry.close()
         self._active = None
         return stopped
 
@@ -56,6 +65,7 @@ class TarskyRuntime:
             events = await active_runtime.monitor.emergency_stop(
                 timestamp_ms=self._now_ms()
             )
+            await active_runtime.registry.close()
         with self.database.session() as session:
             repository = RunRepository(session)
             active = repository.active()
@@ -87,6 +97,7 @@ class TarskyRuntime:
                 if runtime is not None
                 else []
             ),
+            "engines": runtime.registry.health() if runtime is not None else {},
         }
 
     async def run_once(self) -> CycleResult:
@@ -100,12 +111,14 @@ class TarskyRuntime:
             service = TraderService(
                 run_id=runtime.run_id,
                 market=market,
-                engine_gateway=MomentumFixtureGateway(),
+                engine_gateway=runtime.registry,
                 risk_engine=self._risk_engine(runtime.config),
                 broker=PaperBroker(),
                 portfolio=runtime.portfolio,
                 journal=SqlAlchemyTradingJournal(self.database),
                 candidate_limit=self.settings.top_candidate_count,
+                performance=runtime.performance,
+                weighting=str(runtime.config.get("weighting", "performance")),
             )
             return await service.run_cycle(cycle_time_ms)
 
@@ -118,15 +131,19 @@ class TarskyRuntime:
             self._active = self._build_active(active.id, active.config)
         return self._active
 
-    @staticmethod
-    def _build_active(run_id: str, config: dict[str, Any]) -> ActiveRuntime:
+    def _build_active(self, run_id: str, config: dict[str, Any]) -> ActiveRuntime:
         amount = Decimal(str(config["amount"]))
         portfolio = PaperPortfolio(initial_cash=amount)
+        registry = build_engine_registry(
+            list(config.get("engine_ids") or ["original_tars"]),
+        )
         return ActiveRuntime(
             run_id=run_id,
             config=config,
             portfolio=portfolio,
             monitor=PositionMonitor(portfolio),
+            registry=registry,
+            performance=PerformanceService(InMemoryPerformanceRepository()),
         )
 
     @staticmethod
