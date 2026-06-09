@@ -30,11 +30,11 @@ def with_history(request, count: int):
     )
 
 
-async def test_milk_worker_abstains_without_enough_history(request_factory, tmp_path):
+async def test_milk_worker_abstains_without_enough_history(request_factory):
     registry = build_engine_registry(
         ["milk"],
         workspace=discover_agent_workspace(),
-        state_dir=tmp_path,
+        state_dir=Path("data/test-agent-runtime/milk-short"),
     )
     try:
         signals = await registry.evaluate(request_factory())
@@ -46,11 +46,11 @@ async def test_milk_worker_abstains_without_enough_history(request_factory, tmp_
     assert signals[0].abstain_reason == "insufficient_history"
 
 
-async def test_milk_worker_calls_existing_forecast_module(request_factory, tmp_path):
+async def test_milk_worker_calls_existing_forecast_module(request_factory):
     registry = build_engine_registry(
         ["milk"],
         workspace=discover_agent_workspace(),
-        state_dir=tmp_path,
+        state_dir=Path("data/test-agent-runtime/milk"),
     )
     try:
         signals = await registry.evaluate(with_history(request_factory(), 220))
@@ -61,11 +61,11 @@ async def test_milk_worker_calls_existing_forecast_module(request_factory, tmp_p
     assert signals[0].abstain_reason != "engine_error"
 
 
-async def test_original_and_learning_tars_are_distinct(request_factory, tmp_path):
+async def test_original_and_learning_tars_are_distinct(request_factory):
     registry = build_engine_registry(
         ["original_tars", "learning_tars"],
         workspace=discover_agent_workspace(),
-        state_dir=tmp_path,
+        state_dir=Path("data/test-agent-runtime/tars"),
     )
     try:
         signals = await registry.evaluate(request_factory())
@@ -82,7 +82,6 @@ async def test_blitz_adapter_preserves_dynamic_symbol(
     request_factory,
     instrument_factory,
     ticker_factory,
-    tmp_path,
 ):
     instrument = instrument_factory(
         symbol="DOGEUSDT",
@@ -95,7 +94,7 @@ async def test_blitz_adapter_preserves_dynamic_symbol(
     registry = build_engine_registry(
         ["blitz"],
         workspace=discover_agent_workspace(),
-        state_dir=tmp_path,
+        state_dir=Path("data/test-agent-runtime/blitz"),
     )
     try:
         signals = await registry.evaluate(request)
