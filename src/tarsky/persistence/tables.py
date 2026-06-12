@@ -172,3 +172,65 @@ class AuditLogRow(Base):
     action: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     created_at_ms: Mapped[int] = mapped_column(Integer, nullable=False)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+
+
+class DemoPolicyRow(Base):
+    __tablename__ = "demo_policies"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    reference_equity: Mapped[str] = mapped_column(String(50), nullable=False)
+    initial_sleeve: Mapped[str] = mapped_column(String(50), nullable=False)
+    reserve_floor: Mapped[str] = mapped_column(String(50), nullable=False)
+    entry_stop_equity: Mapped[str] = mapped_column(String(50), nullable=False)
+    emergency_equity: Mapped[str] = mapped_column(String(50), nullable=False)
+    target_equity: Mapped[str] = mapped_column(String(50), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    activated_at_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    halted_at_ms: Mapped[int | None] = mapped_column(Integer)
+    halted_reason: Mapped[str | None] = mapped_column(String(100))
+
+
+class DemoPreviewRow(Base):
+    __tablename__ = "demo_previews"
+
+    id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    created_at_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    expires_at_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    claimed_at_ms: Mapped[int | None] = mapped_column(Integer)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+
+
+class DemoManagedOrderRow(Base):
+    __tablename__ = "demo_managed_orders"
+
+    order_link_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    preview_id: Mapped[str] = mapped_column(
+        String(100),
+        ForeignKey("demo_previews.id"),
+        nullable=False,
+        index=True,
+    )
+    symbol: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    side: Mapped[str] = mapped_column(String(20), nullable=False)
+    state: Mapped[str] = mapped_column(String(30), nullable=False, index=True)
+    bybit_order_id: Mapped[str | None] = mapped_column(String(100), index=True)
+    created_at_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    updated_at_ms: Mapped[int | None] = mapped_column(Integer)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+
+
+class DemoExecutionRow(Base):
+    __tablename__ = "demo_executions"
+
+    execution_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    order_link_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("demo_managed_orders.order_link_id"),
+        nullable=False,
+        index=True,
+    )
+    symbol: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    executed_at_ms: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    realized_pnl: Mapped[str] = mapped_column(String(50), nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)

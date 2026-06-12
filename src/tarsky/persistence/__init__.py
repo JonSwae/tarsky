@@ -1,4 +1,5 @@
 from tarsky.persistence.database import Database
+from tarsky.persistence.demo import DemoPreviewUnavailable, DemoRepository
 from tarsky.persistence.repositories import (
     ActiveRunExists,
     AppendOnlyViolation,
@@ -10,6 +11,8 @@ __all__ = [
     "ActiveRunExists",
     "AppendOnlyViolation",
     "Database",
+    "DemoPreviewUnavailable",
+    "DemoRepository",
     "RunRepository",
     "SignalRepository",
 ]
