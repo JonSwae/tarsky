@@ -143,7 +143,11 @@ class TarskyRuntime:
             "effective_cycle_id": effective_cycle_id,
         }
 
-    async def run_once(self) -> CycleResult:
+    async def run_once(
+        self,
+        *,
+        max_new_positions: int | None = None,
+    ) -> CycleResult:
         runtime = self._restore_active()
         if runtime is None:
             raise LookupError("no active Tarsky run")
@@ -155,7 +159,10 @@ class TarskyRuntime:
                 run_id=runtime.run_id,
                 market=market,
                 engine_gateway=runtime.registry,
-                risk_engine=self._risk_engine(runtime.config),
+                risk_engine=self._risk_engine(
+                    runtime.config,
+                    max_new_positions=max_new_positions,
+                ),
                 broker=PaperBroker(),
                 portfolio=runtime.portfolio,
                 journal=SqlAlchemyTradingJournal(self.database),
@@ -163,7 +170,10 @@ class TarskyRuntime:
                 performance=runtime.performance,
                 weighting=str(runtime.config.get("weighting", "performance")),
             )
-            return await service.run_cycle(cycle_time_ms)
+            return await service.run_cycle(
+                cycle_time_ms,
+                max_new_positions=max_new_positions,
+            )
 
     def _restore_active(self) -> ActiveRuntime | None:
         active = self.active_row()
@@ -192,13 +202,22 @@ class TarskyRuntime:
         )
 
     @staticmethod
-    def _risk_engine(config: dict[str, Any]) -> RiskEngine:
+    def _risk_engine(
+        config: dict[str, Any],
+        *,
+        max_new_positions: int | None = None,
+    ) -> RiskEngine:
         amount = Decimal(str(config["amount"]))
         budget_mode = config.get("budget_mode", "portfolio")
         return RiskEngine(
             RiskLimits(
                 portfolio_budget=amount,
                 fixed_trade_amount=amount if budget_mode == "fixed" else None,
+                max_position_notional=(
+                    amount / Decimal(max_new_positions)
+                    if max_new_positions is not None
+                    else None
+                ),
                 max_daily_loss_pct=Decimal(
                     str(config.get("daily_loss_pct", "3"))
                 ),

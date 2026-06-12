@@ -3,7 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from tarsky.config import Settings
@@ -200,9 +200,13 @@ def create_app(
             raise HTTPException(status_code=422, detail=str(error)) from error
 
     @app.post("/api/cycles/run-once")
-    async def run_once() -> dict[str, object]:
+    async def run_once(
+        max_new_positions: int | None = Query(default=None, ge=1, le=8),
+    ) -> dict[str, object]:
         try:
-            result = await runtime.run_once()
+            result = await runtime.run_once(
+                max_new_positions=max_new_positions,
+            )
         except LookupError as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
         return {

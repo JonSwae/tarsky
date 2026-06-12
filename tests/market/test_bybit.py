@@ -28,6 +28,26 @@ async def test_linear_instruments_follow_cursor(fixture_json):
 
 
 @respx.mock
+async def test_linear_instruments_skip_non_usdt_settled_contracts(fixture_json):
+    payload = fixture_json("bybit/instruments_linear_page1.json")
+    unsupported = {
+        **payload["result"]["list"][0],
+        "symbol": "1000BONKPERP",
+        "quoteCoin": "USDC",
+        "settleCoin": "USDC",
+    }
+    payload["result"]["list"].append(unsupported)
+    payload["result"]["nextPageCursor"] = ""
+    route = respx.get("https://api.bybit.com/v5/market/instruments-info")
+    route.mock(return_value=httpx.Response(200, json=payload))
+
+    async with BybitPublicClient() as client:
+        instruments = await client.list_instruments(MarketCategory.LINEAR)
+
+    assert [item.symbol for item in instruments] == ["BTCUSDT"]
+
+
+@respx.mock
 async def test_tickers_use_response_server_time(fixture_json):
     route = respx.get("https://api.bybit.com/v5/market/tickers")
     route.mock(return_value=httpx.Response(200, json=fixture_json("bybit/tickers_spot.json")))

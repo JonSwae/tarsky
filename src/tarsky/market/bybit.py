@@ -59,6 +59,12 @@ class BybitPublicClient:
             payload = await self._get("/v5/market/instruments-info", params)
             result = payload["result"]
             for raw in result.get("list", []):
+                if (
+                    category is MarketCategory.LINEAR
+                    and str(raw.get("settleCoin") or raw.get("quoteCoin")).upper()
+                    != "USDT"
+                ):
+                    continue
                 instruments.append(self._parse_instrument(category, raw))
             cursor = str(result.get("nextPageCursor") or "")
             if category is MarketCategory.SPOT or not cursor:

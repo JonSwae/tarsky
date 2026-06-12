@@ -1,7 +1,14 @@
 from decimal import Decimal
 
 from tarsky.agents.gateway import MomentumFixtureGateway
-from tarsky.domain.models import Candle, Instrument, MarketCategory, Ticker
+from tarsky.domain.models import (
+    AgentSignal,
+    Candle,
+    Instrument,
+    MarketCategory,
+    Side,
+    Ticker,
+)
 from tarsky.paper.broker import PaperBroker
 from tarsky.paper.portfolio import PaperPortfolio
 from tarsky.risk.engine import RiskEngine, RiskLimits
@@ -88,6 +95,22 @@ class FakeBybit:
         ]
 
 
+class AlwaysLongGateway:
+    async def evaluate(self, request):
+        return [
+            AgentSignal(
+                agent_id="always-long",
+                symbol=request.instrument.symbol,
+                category=request.instrument.category,
+                side=Side.LONG,
+                confidence=0.65,
+                generated_at_ms=request.cycle_time_ms,
+                stop_distance_pct=2,
+                target_distance_pct=4,
+            )
+        ]
+
+
 async def test_cycle_discovers_ranks_decides_and_opens_one_paper_position():
     cycle_time_ms = 40 * 86_400_000
     market = FakeBybit(cycle_time_ms)
@@ -109,3 +132,29 @@ async def test_cycle_discovers_ranks_decides_and_opens_one_paper_position():
     assert result.positions_opened == 1
     assert portfolio.get("BTCUSDT") is not None
     assert market.kline_calls == 50
+
+
+async def test_cycle_respects_requested_new_position_limit():
+    cycle_time_ms = 40 * 86_400_000
+    market = FakeBybit(cycle_time_ms)
+    portfolio = PaperPortfolio(initial_cash=Decimal("10000"))
+    service = TraderService(
+        run_id="run-1",
+        market=market,
+        engine_gateway=AlwaysLongGateway(),
+        risk_engine=RiskEngine(
+            RiskLimits(max_position_notional=Decimal("1000"))
+        ),
+        broker=PaperBroker(),
+        portfolio=portfolio,
+        candidate_limit=10,
+    )
+
+    result = await service.run_cycle(
+        cycle_time_ms=cycle_time_ms,
+        max_new_positions=5,
+    )
+
+    assert result.orders_created == 5
+    assert result.positions_opened == 5
+    assert portfolio.snapshot().open_position_count == 5

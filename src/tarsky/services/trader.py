@@ -92,7 +92,12 @@ class TraderService:
         ] = {}
         self._candle_semaphore = asyncio.Semaphore(5)
 
-    async def run_cycle(self, cycle_time_ms: int) -> CycleResult:
+    async def run_cycle(
+        self,
+        cycle_time_ms: int,
+        *,
+        max_new_positions: int | None = None,
+    ) -> CycleResult:
         self._candle_cache.clear()
         cycle_id = f"{self.run_id}:{cycle_time_ms}"
         with self.journal.cycle(self.run_id, cycle_id, cycle_time_ms) as journal:
@@ -137,6 +142,11 @@ class TraderService:
             orders_created = 0
             positions_opened = 0
             for candidate in candidates:
+                if (
+                    max_new_positions is not None
+                    and positions_opened >= max_new_positions
+                ):
+                    break
                 if self.portfolio.get(candidate.symbol) is not None:
                     continue
                 candles_15m, candles_4h = await self._candles(candidate)
