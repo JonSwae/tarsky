@@ -4,6 +4,8 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from tarsky.domain.models import AgentSignal, Side
+
 
 class DemoModel(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -38,3 +40,13 @@ class DemoRiskAdmission(DemoModel):
     projected_equity: Decimal
     modeled_loss: Decimal = Field(ge=0)
     reason: str | None = None
+
+
+class DemoConsensusResult(DemoModel):
+    side: Side
+    confidence: float = Field(ge=0, le=1)
+    engine_ids: tuple[str, ...] = ()
+    engine_families: tuple[str, ...] = ()
+    family_signals: dict[str, AgentSignal] = Field(default_factory=dict)
+    excluded_agents: tuple[str, ...] = ()
+    reason: str

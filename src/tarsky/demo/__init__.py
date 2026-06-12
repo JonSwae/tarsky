@@ -1,6 +1,7 @@
 from .models import (
     DemoCapitalState,
     DemoCapitalStatus,
+    DemoConsensusResult,
     DemoRiskAdmission,
 )
 from .policy import (
@@ -16,6 +17,7 @@ __all__ = [
     "DemoCapitalPolicy",
     "DemoCapitalState",
     "DemoCapitalStatus",
+    "DemoConsensusResult",
     "DemoRiskAdmission",
     "EMERGENCY_EQUITY",
     "ENTRY_STOP_EQUITY",
