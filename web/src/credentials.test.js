@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   clearBrowserCredentials,
+  clearDemoCredentials,
   loadBrowserCredentials,
+  loadDemoCredentials,
   saveBrowserCredentials,
+  saveDemoCredentials,
 } from "./credentials";
 
 
@@ -39,5 +42,37 @@ describe("browser-local exchange credentials", () => {
     clearBrowserCredentials(storage);
 
     expect(loadBrowserCredentials(storage)).toBeNull();
+  });
+
+  it("stores demo credentials under a separate browser key", () => {
+    const storage = fakeStorage();
+    const demo = {
+      api_key: "demo-key",
+      secret: "demo-secret",
+    };
+
+    saveDemoCredentials(demo, storage);
+
+    expect(loadDemoCredentials(storage)).toEqual(demo);
+    expect(loadBrowserCredentials(storage)).toBeNull();
+  });
+
+  it("clears demo credentials without touching read-only credentials", () => {
+    const storage = fakeStorage();
+    saveBrowserCredentials(
+      { api_key: "read-key", secret: "read-secret" },
+      storage,
+    );
+    saveDemoCredentials(
+      { api_key: "demo-key", secret: "demo-secret" },
+      storage,
+    );
+
+    clearDemoCredentials(storage);
+
+    expect(loadDemoCredentials(storage)).toBeNull();
+    expect(loadBrowserCredentials(storage)).toMatchObject({
+      api_key: "read-key",
+    });
   });
 });

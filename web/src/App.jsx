@@ -22,10 +22,14 @@ import {
 } from "@phosphor-icons/react";
 
 import { api } from "./api";
+import { DemoPanel } from "./DemoPanel";
 import {
   clearBrowserCredentials,
+  clearDemoCredentials,
   loadBrowserCredentials,
+  loadDemoCredentials,
   saveBrowserCredentials,
+  saveDemoCredentials,
 } from "./credentials";
 
 const ENGINE_LABELS = {
@@ -40,6 +44,10 @@ const DEFAULT_ENGINES = Object.keys(ENGINE_LABELS);
 const EMPTY_CREDENTIALS = {
   environment: "mainnet",
   account_type: "UNIFIED",
+  api_key: "",
+  secret: "",
+};
+const EMPTY_DEMO_CREDENTIALS = {
   api_key: "",
   secret: "",
 };
@@ -114,8 +122,15 @@ export function App() {
   const [error, setError] = useState("");
   const [showSecret, setShowSecret] = useState(false);
   const [connection, setConnection] = useState(null);
+  const [demoConnection, setDemoConnection] = useState(null);
+  const [exchangeMode, setExchangeMode] = useState(
+    () => loadBrowserCredentials()?.environment || "mainnet",
+  );
   const [credentials, setCredentials] = useState(
     () => loadBrowserCredentials() || EMPTY_CREDENTIALS,
+  );
+  const [demoCredentials, setDemoCredentials] = useState(
+    () => loadDemoCredentials() || EMPTY_DEMO_CREDENTIALS,
   );
   const [config, setConfig] = useState({
     budget_mode: "portfolio",
@@ -153,6 +168,9 @@ export function App() {
   const runStatus = activeRun?.status || "idle";
   const engineHealth = dashboard.engines || {};
   const positions = dashboard.positions || [];
+  const isDemoMode = exchangeMode === "demo";
+  const selectedCredentials = isDemoMode ? demoCredentials : credentials;
+  const selectedConnection = isDemoMode ? demoConnection : connection;
 
   const exposurePct = useMemo(() => {
     if (!portfolio?.equity) return 0;
@@ -177,19 +195,36 @@ export function App() {
   }
 
   function updateCredentials(field, value) {
-    setCredentials((current) => ({ ...current, [field]: value }));
-    setConnection(null);
+    if (isDemoMode) {
+      setDemoCredentials((current) => ({ ...current, [field]: value }));
+      setDemoConnection(null);
+    } else {
+      setCredentials((current) => ({ ...current, [field]: value }));
+      setConnection(null);
+    }
   }
 
   async function connectBybit() {
     setBusy("connect");
     setError("");
     try {
-      const result = await api.verifyBybit(credentials);
-      saveBrowserCredentials(credentials);
-      setConnection(result);
+      if (isDemoMode) {
+        const result = await api.verifyBybitDemo(demoCredentials);
+        saveDemoCredentials(demoCredentials);
+        setDemoConnection(result);
+      } else {
+        const nextCredentials = {
+          ...credentials,
+          environment: exchangeMode,
+        };
+        const result = await api.verifyBybit(nextCredentials);
+        saveBrowserCredentials(nextCredentials);
+        setCredentials(nextCredentials);
+        setConnection(result);
+      }
     } catch (nextError) {
-      setConnection(null);
+      if (isDemoMode) setDemoConnection(null);
+      else setConnection(null);
       setError(nextError.message);
     } finally {
       setBusy("");
@@ -197,9 +232,18 @@ export function App() {
   }
 
   function disconnectBybit() {
-    clearBrowserCredentials();
-    setCredentials(EMPTY_CREDENTIALS);
-    setConnection(null);
+    if (isDemoMode) {
+      clearDemoCredentials();
+      setDemoCredentials(EMPTY_DEMO_CREDENTIALS);
+      setDemoConnection(null);
+    } else {
+      clearBrowserCredentials();
+      setCredentials({
+        ...EMPTY_CREDENTIALS,
+        environment: exchangeMode,
+      });
+      setConnection(null);
+    }
     setShowSecret(false);
   }
 
@@ -250,6 +294,10 @@ export function App() {
             <PlugsConnected size={19} />
             Exchange
           </a>
+          <a className="nav-item" href="#demo-trading">
+            <ShieldCheck size={19} />
+            Demo trading
+          </a>
           <a className="nav-item" href="#engines">
             <Lightning size={19} />
             Agent engines
@@ -263,8 +311,8 @@ export function App() {
         <div className="sidebar-spacer" />
         <div className="mode-card">
           <span>EXECUTION MODE</span>
-          <strong>Paper only</strong>
-          <small>Bybit mainnet public data</small>
+          <strong>{demoConnection ? "Paper + Demo" : "Paper"}</strong>
+          <small>Mainnet orders remain unavailable</small>
         </div>
         <div className="availability">
           <span className="health-dot health-ready" />
@@ -278,11 +326,12 @@ export function App() {
       <main className="main-content">
         <header className="topbar" id="control">
           <div>
-            <span className="eyebrow">MULTI-AGENT PAPER EXECUTION</span>
+            <span className="eyebrow">MULTI-AGENT PAPER + DEMO EXECUTION</span>
             <h1>Tarsky Control Room</h1>
             <p>
               Autonomous pair selection, engine consensus, and portfolio risk
-              on Bybit mainnet market data.
+              on Bybit market data, with guarded execution available only in
+              Bybit Demo Trading.
             </p>
           </div>
           <div className="topbar-actions">
@@ -376,10 +425,10 @@ export function App() {
             </div>
             <span
               className={`status-pill ${
-                connection ? "status-ready" : "status-idle"
+                selectedConnection ? "status-ready" : "status-idle"
               }`}
             >
-              {connection ? "Connected" : "Browser local"}
+              {selectedConnection ? "Connected" : "Browser local"}
             </span>
           </div>
 
@@ -395,13 +444,22 @@ export function App() {
                 <label>
                   Environment
                   <select
-                    value={credentials.environment}
-                    onChange={(event) =>
-                      updateCredentials("environment", event.target.value)
-                    }
+                    value={exchangeMode}
+                    onChange={(event) => {
+                      const mode = event.target.value;
+                      setExchangeMode(mode);
+                      if (mode !== "demo") {
+                        setCredentials((current) => ({
+                          ...current,
+                          environment: mode,
+                        }));
+                      }
+                      setShowSecret(false);
+                    }}
                   >
-                    <option value="mainnet">Mainnet</option>
-                    <option value="testnet">Testnet</option>
+                    <option value="mainnet">Mainnet read-only</option>
+                    <option value="testnet">Testnet read-only</option>
+                    <option value="demo">Bybit Demo Trading</option>
                   </select>
                 </label>
                 <label>
@@ -415,7 +473,7 @@ export function App() {
                   <input
                     autoComplete="off"
                     spellCheck="false"
-                    value={credentials.api_key}
+                    value={selectedCredentials.api_key}
                     onChange={(event) =>
                       updateCredentials("api_key", event.target.value.trim())
                     }
@@ -429,7 +487,7 @@ export function App() {
                       autoComplete="new-password"
                       spellCheck="false"
                       type={showSecret ? "text" : "password"}
-                      value={credentials.secret}
+                      value={selectedCredentials.secret}
                       onChange={(event) =>
                         updateCredentials("secret", event.target.value.trim())
                       }
@@ -453,17 +511,19 @@ export function App() {
                   type="button"
                   disabled={
                     Boolean(busy) ||
-                    !credentials.api_key ||
-                    !credentials.secret
+                    !selectedCredentials.api_key ||
+                    !selectedCredentials.secret
                   }
                   onClick={connectBybit}
                 >
                   <LinkSimple size={18} weight="bold" />
                   {busy === "connect"
                     ? "Verifying"
-                    : connection
+                    : selectedConnection
                       ? "Refresh connection"
-                      : "Connect Bybit"}
+                      : isDemoMode
+                        ? "Connect Bybit Demo"
+                        : "Connect Bybit"}
                 </button>
                 <button
                   className="secondary-button"
@@ -478,30 +538,32 @@ export function App() {
             </div>
 
             <aside className="connection-summary">
-              {connection ? (
+              {selectedConnection ? (
                 <>
                   <div className="connection-status">
                     <CheckCircle size={24} weight="fill" />
                     <div>
                       <span>AUTHENTICATED</span>
                       <strong>
-                        Bybit {titleCase(connection.environment)}{" "}
-                        {connection.key_hint}
+                        Bybit {titleCase(selectedConnection.environment)}
+                        {selectedConnection.key_hint
+                          ? ` ${selectedConnection.key_hint}`
+                          : ""}
                       </strong>
                     </div>
                   </div>
                   <dl>
                     <div>
                       <dt>Account type</dt>
-                      <dd>{connection.account_type}</dd>
+                      <dd>{selectedConnection.account_type}</dd>
                     </div>
                     <div>
                       <dt>Total equity</dt>
-                      <dd>{formatMoney(connection.total_equity)}</dd>
+                      <dd>{formatMoney(selectedConnection.total_equity)}</dd>
                     </div>
                     <div>
                       <dt>Available balance</dt>
-                      <dd>{formatMoney(connection.available_balance)}</dd>
+                      <dd>{formatMoney(selectedConnection.available_balance)}</dd>
                     </div>
                   </dl>
                 </>
@@ -510,22 +572,31 @@ export function App() {
                   <PlugsConnected size={30} weight="duotone" />
                   <strong>No authenticated account yet</strong>
                   <span>
-                    Paper trading still works with public mainnet data. Connect
-                    to verify account access and balances.
+                    {isDemoMode
+                      ? "Switch into Demo Trading on Bybit, create a dedicated demo key, then connect it here."
+                      : "Paper trading still works with public mainnet data. Connect to verify account access and balances."}
                   </span>
                 </div>
               )}
               <div className="credential-policy">
                 <ShieldCheck size={20} weight="duotone" />
                 <span>
-                  Saved only in this browser profile. Tarsky receives the values
-                  transiently for verification and does not write them to disk,
-                  its database, run records, or logs.
+                  {isDemoMode
+                    ? "Demo keys are saved under a separate browser-local slot and sent only to api-demo.bybit.com for authorized requests."
+                    : "Saved only in this browser profile. Read-only credentials are used transiently for verification and are not written to Tarsky storage."}
                 </span>
               </div>
             </aside>
           </div>
         </section>
+
+        <DemoPanel
+          credentials={demoCredentials}
+          connected={Boolean(demoConnection)}
+          isRunning={isRunning}
+          maxLeverage={config.max_leverage}
+          onError={setError}
+        />
 
         <div className="content-grid">
           <section className="panel run-panel">
@@ -762,7 +833,8 @@ export function App() {
               <ShieldCheck size={24} weight="duotone" />
             </div>
             <div className="risk-list">
-              <div><span>Execution</span><strong>Paper only</strong></div>
+              <div><span>Mainnet execution</span><strong>Unavailable</strong></div>
+              <div><span>Demo execution</span><strong>Preview + confirmation</strong></div>
               <div><span>Daily loss stop</span><strong>{activeRun?.config?.daily_loss_pct || config.daily_loss_pct}%</strong></div>
               <div><span>Maximum leverage</span><strong>{activeRun?.config?.max_leverage || config.max_leverage}x adaptive</strong></div>
               <div><span>Position exits</span><strong>Continuous monitor</strong></div>
@@ -771,8 +843,8 @@ export function App() {
             <div className="safety-seal">
               <SlidersHorizontal size={20} />
               <span>
-                Browser-local credentials are verification-only. No live order
-                route exists.
+                Credentials stay browser-local. The only private order route is
+                pinned to Bybit Demo Trading.
               </span>
             </div>
           </article>

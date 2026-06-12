@@ -1,0 +1,432 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ArrowClockwise,
+  CheckCircle,
+  Lightning,
+  Play,
+  ShieldCheck,
+  Stop,
+  Warning,
+} from "@phosphor-icons/react";
+
+import { api } from "./api";
+
+function formatMoney(value) {
+  const parsed = Number(value || 0);
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 2,
+  }).format(parsed);
+}
+
+function titleCase(value) {
+  return String(value || "")
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (character) => character.toUpperCase());
+}
+
+function DemoMetric({ label, value, note, tone = "" }) {
+  return (
+    <div className={`demo-metric ${tone}`}>
+      <span>{label}</span>
+      <strong>{value}</strong>
+      <small>{note}</small>
+    </div>
+  );
+}
+
+export function DemoPanel({
+  credentials,
+  connected,
+  isRunning,
+  maxLeverage,
+  onError,
+}) {
+  const [status, setStatus] = useState(null);
+  const [monitor, setMonitor] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const [execution, setExecution] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [autonomous, setAutonomous] = useState(false);
+  const cycleLock = useRef(false);
+
+  const refreshStatus = useCallback(async () => {
+    const next = await api.demoStatus();
+    setStatus(next);
+    return next;
+  }, []);
+
+  useEffect(() => {
+    refreshStatus().catch(() => {});
+  }, [refreshStatus]);
+
+  const runCycle = useCallback(
+    async ({ execute = false } = {}) => {
+      if (!connected || cycleLock.current) return;
+      cycleLock.current = true;
+      setBusy(execute ? "autonomous-cycle" : "preview");
+      onError("");
+      try {
+        const nextMonitor = await api.monitorDemo(credentials);
+        setMonitor(nextMonitor);
+        if (nextMonitor.emergency_close) {
+          setAutonomous(false);
+          await refreshStatus();
+          return;
+        }
+        const nextPreview = await api.previewDemo(credentials, {
+          max_positions: 5,
+          max_leverage: String(maxLeverage || 5),
+          default_stop_distance_pct: "2",
+          reward_to_risk: "2",
+          slippage_tolerance_pct: "1",
+        });
+        setPreview(nextPreview);
+        setExecution(null);
+        if (execute && nextPreview.orders?.length) {
+          const nextExecution = await api.executeDemo(
+            credentials,
+            nextPreview.id,
+            true,
+          );
+          setExecution(nextExecution);
+          const afterExecution = await api.monitorDemo(credentials);
+          setMonitor(afterExecution);
+          if (nextExecution.status === "halted") setAutonomous(false);
+        }
+        await refreshStatus();
+      } catch (nextError) {
+        setAutonomous(false);
+        onError(nextError.message);
+      } finally {
+        setBusy("");
+        cycleLock.current = false;
+      }
+    },
+    [connected, credentials, maxLeverage, onError, refreshStatus],
+  );
+
+  useEffect(() => {
+    if (!autonomous || !connected || !isRunning) return undefined;
+    runCycle({ execute: true });
+    const timer = window.setInterval(
+      () => runCycle({ execute: true }),
+      15 * 60 * 1000,
+    );
+    return () => window.clearInterval(timer);
+  }, [autonomous, connected, isRunning, runCycle]);
+
+  useEffect(() => {
+    if (!connected || !isRunning) setAutonomous(false);
+  }, [connected, isRunning]);
+
+  async function activate() {
+    setBusy("activate");
+    onError("");
+    try {
+      await api.activateDemo(credentials);
+      await refreshStatus();
+      const nextMonitor = await api.monitorDemo(credentials);
+      setMonitor(nextMonitor);
+    } catch (nextError) {
+      onError(nextError.message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function executePreview() {
+    if (!preview || !confirmed) return;
+    setBusy("execute");
+    onError("");
+    try {
+      const result = await api.executeDemo(
+        credentials,
+        preview.id,
+        true,
+      );
+      setExecution(result);
+      setConfirmed(false);
+      const nextMonitor = await api.monitorDemo(credentials);
+      setMonitor(nextMonitor);
+      await refreshStatus();
+    } catch (nextError) {
+      onError(nextError.message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function emergencyStop() {
+    setBusy("emergency");
+    onError("");
+    try {
+      setAutonomous(false);
+      const result = await api.emergencyStopDemo(credentials);
+      setMonitor(result);
+      setPreview(null);
+      setConfirmed(false);
+      await refreshStatus();
+    } catch (nextError) {
+      onError(nextError.message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  const policy = status?.policy;
+  const capital = monitor?.capital;
+  const policyActive = policy?.status === "active";
+  const targetProgress = Math.max(
+    0,
+    Math.min(100, Number(capital?.target_progress || 0) * 100),
+  );
+  const canOperate = connected && policyActive && isRunning;
+
+  return (
+    <section className="panel demo-panel" id="demo-trading">
+      <div className="panel-heading demo-heading">
+        <div>
+          <span className="eyebrow">BYBIT DEMO EXECUTION</span>
+          <h2>Guarded autonomous trading</h2>
+          <p>
+            Tarsky uses the selected agent families on USDT perpetuals,
+            previews every batch, then manages only its own demo order lineage.
+          </p>
+        </div>
+        <div className="demo-heading-actions">
+          <span
+            className={`status-pill ${
+              autonomous
+                ? "status-running"
+                : policyActive
+                  ? "status-ready"
+                  : "status-idle"
+            }`}
+          >
+            {autonomous
+              ? "Autonomous"
+              : policyActive
+                ? "Policy active"
+                : "Not activated"}
+          </span>
+          <button
+            className="danger-button"
+            type="button"
+            disabled={!connected || Boolean(busy)}
+            onClick={emergencyStop}
+          >
+            <Warning size={17} weight="fill" />
+            {busy === "emergency" ? "Stopping" : "Demo emergency stop"}
+          </button>
+        </div>
+      </div>
+
+      {!connected ? (
+        <div className="demo-gate">
+          <ShieldCheck size={27} weight="duotone" />
+          <div>
+            <strong>Connect a Bybit Demo Trading key above</strong>
+            <span>
+              Create the key while your Bybit account is switched into Demo
+              Trading. Mainnet and testnet keys cannot authorize this panel.
+            </span>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="demo-metrics-grid">
+        <DemoMetric
+          label="Total demo equity"
+          value={formatMoney(capital?.total_equity || 100000)}
+          note="live unified account"
+          tone="accent"
+        />
+        <DemoMetric
+          label="Protected reserve"
+          value={formatMoney(capital?.protected_reserve || 90000)}
+          note="$90,000 requested floor"
+        />
+        <DemoMetric
+          label="Trading sleeve"
+          value={formatMoney(capital?.gross_sleeve || 10000)}
+          note="realized managed profit may expand it"
+        />
+        <DemoMetric
+          label="Deployable now"
+          value={formatMoney(capital?.deployable_capital || 0)}
+          note={`${formatMoney(capital?.committed_margin || 0)} margin committed`}
+        />
+        <DemoMetric
+          label="Emergency distance"
+          value={formatMoney(capital?.distance_to_emergency || 8000)}
+          note="managed close trigger at $92,000"
+          tone={Number(capital?.distance_to_emergency || 1) <= 0 ? "danger" : ""}
+        />
+        <DemoMetric
+          label="Target progress"
+          value={`${targetProgress.toFixed(1)}%`}
+          note="$180,000 goal / stop condition"
+          tone="positive"
+        />
+      </div>
+
+      <div className="target-track" aria-label="Target progress">
+        <span style={{ width: `${targetProgress}%` }} />
+      </div>
+
+      <div className="demo-control-grid">
+        <div className="demo-policy-card">
+          <span className="eyebrow">CAPITAL POLICY</span>
+          <dl>
+            <div><dt>Initial sleeve</dt><dd>$10,000</dd></div>
+            <div><dt>New-entry stop</dt><dd>$95,000</dd></div>
+            <div><dt>Emergency close</dt><dd>$92,000</dd></div>
+            <div><dt>Requested reserve</dt><dd>$90,000</dd></div>
+            <div><dt>Target stop</dt><dd>$180,000</dd></div>
+            <div><dt>Private domain</dt><dd>api-demo.bybit.com</dd></div>
+          </dl>
+          <button
+            className="primary-button"
+            type="button"
+            disabled={!connected || Boolean(busy) || policyActive}
+            onClick={activate}
+          >
+            <ShieldCheck size={18} weight="fill" />
+            {busy === "activate"
+              ? "Activating"
+              : policyActive
+                ? "Policy activated"
+                : "Activate guarded demo"}
+          </button>
+        </div>
+
+        <div className="demo-cycle-card">
+          <span className="eyebrow">AUTONOMOUS CYCLE</span>
+          <div className="cycle-summary">
+            <Lightning size={24} weight="duotone" />
+            <div>
+              <strong>15-minute entries / 4-hour regime</strong>
+              <span>
+                Requires two agreeing independent agent families. Long and
+                short use the same admission rule.
+              </span>
+            </div>
+          </div>
+          <label className="confirmation-row">
+            <input
+              type="checkbox"
+              checked={confirmed}
+              disabled={!canOperate || Boolean(busy)}
+              onChange={(event) => setConfirmed(event.target.checked)}
+            />
+            <span>
+              I authorize the $10,000 initial sleeve, $92,000 emergency
+              trigger, $90,000 requested reserve, and demo-only execution on
+              api-demo.bybit.com.
+            </span>
+          </label>
+          <div className="demo-action-row">
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={!canOperate || Boolean(busy)}
+              onClick={() => runCycle({ execute: false })}
+            >
+              <ArrowClockwise size={17} />
+              {busy === "preview" ? "Scanning" : "Preview next batch"}
+            </button>
+            <button
+              className={autonomous ? "secondary-button" : "primary-button"}
+              type="button"
+              disabled={!canOperate || !confirmed || Boolean(busy)}
+              onClick={() => setAutonomous((current) => !current)}
+            >
+              {autonomous ? <Stop size={17} /> : <Play size={17} weight="fill" />}
+              {autonomous ? "Pause autonomy" : "Enable autonomy"}
+            </button>
+          </div>
+          <small className="tab-requirement">
+            Autonomous cycles run only while this browser tab remains open.
+          </small>
+        </div>
+      </div>
+
+      <div className="demo-preview">
+        <div className="panel-heading">
+          <div>
+            <span className="eyebrow">IMMUTABLE ORDER PREVIEW</span>
+            <h3>{preview ? preview.id : "No batch prepared"}</h3>
+          </div>
+          {execution ? (
+            <span className={`status-pill status-${execution.status === "executed" ? "ready" : "idle"}`}>
+              {titleCase(execution.status)}
+            </span>
+          ) : null}
+        </div>
+
+        {preview?.orders?.length ? (
+          <>
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Market</th>
+                    <th>Side</th>
+                    <th>Families</th>
+                    <th>Quantity</th>
+                    <th>Leverage</th>
+                    <th>Margin / Notional</th>
+                    <th>Stop / Target</th>
+                    <th>Worst-case equity</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {preview.orders.map((order) => (
+                    <tr key={order.order_link_id}>
+                      <td><strong>{order.symbol}</strong><small>{order.order_link_id}</small></td>
+                      <td><span className={`side-chip side-${order.side}`}>{titleCase(order.side)}</span></td>
+                      <td>{order.selected_families.join(", ")}</td>
+                      <td>{order.quantity}</td>
+                      <td>{order.leverage}x</td>
+                      <td>{formatMoney(order.margin)} / {formatMoney(order.notional)}</td>
+                      <td>{order.stop_price} / {order.target_price}</td>
+                      <td>{formatMoney(order.worst_case_equity)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="preview-footer">
+              <span>
+                Expires at {new Date(preview.expires_at_ms).toLocaleTimeString()}
+              </span>
+              <button
+                className="primary-button"
+                type="button"
+                disabled={!confirmed || autonomous || Boolean(busy)}
+                onClick={executePreview}
+              >
+                <CheckCircle size={18} weight="fill" />
+                {busy === "execute" ? "Executing" : "Execute this preview"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="empty-state demo-empty">
+            <ArrowClockwise size={32} weight="duotone" />
+            <strong>
+              {preview ? "No independent-family trade qualified" : "Preview before execution"}
+            </strong>
+            <span>
+              Tarsky will show every quantity, leverage, stop, target, and
+              worst-case equity here before an order can be submitted.
+            </span>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

@@ -19,6 +19,46 @@ export const api = {
       method: "POST",
       body: JSON.stringify(credentials),
     }),
+  verifyBybitDemo: (credentials) =>
+    request("/api/exchanges/bybit-demo/verify", {
+      method: "POST",
+      body: JSON.stringify(credentials),
+    }),
+  activateDemo: (credentials) =>
+    request("/api/demo/activate", {
+      method: "POST",
+      body: JSON.stringify({
+        ...credentials,
+        initial_sleeve: "10000",
+        reserve_floor: "90000",
+        target_equity: "180000",
+      }),
+    }),
+  previewDemo: (credentials, config = {}) =>
+    request("/api/demo/cycles/preview", {
+      method: "POST",
+      body: JSON.stringify({ ...credentials, ...config }),
+    }),
+  executeDemo: (credentials, previewId, confirmed) =>
+    request("/api/demo/cycles/execute", {
+      method: "POST",
+      body: JSON.stringify({
+        ...credentials,
+        preview_id: previewId,
+        confirmed,
+      }),
+    }),
+  monitorDemo: (credentials) =>
+    request("/api/demo/monitor", {
+      method: "POST",
+      body: JSON.stringify(credentials),
+    }),
+  emergencyStopDemo: (credentials) =>
+    request("/api/demo/emergency-stop", {
+      method: "POST",
+      body: JSON.stringify(credentials),
+    }),
+  demoStatus: () => request("/api/demo/status"),
   start: (config) =>
     request("/api/runs/start", {
       method: "POST",

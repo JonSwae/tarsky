@@ -64,4 +64,55 @@ describe("Tarsky API client", () => {
       }),
     );
   });
+
+  it("uses the dedicated Bybit Demo verification endpoint", async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ connected: true, environment: "demo" }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.verifyBybitDemo({
+      api_key: "demo-key",
+      secret: "demo-secret",
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/exchanges/bybit-demo/verify",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          api_key: "demo-key",
+          secret: "demo-secret",
+        }),
+      }),
+    );
+  });
+
+  it("executes only a confirmed immutable demo preview", async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ status: "executed" }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.executeDemo(
+      { api_key: "demo-key", secret: "demo-secret" },
+      "preview-1",
+      true,
+    );
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/demo/cycles/execute",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          api_key: "demo-key",
+          secret: "demo-secret",
+          preview_id: "preview-1",
+          confirmed: true,
+        }),
+      }),
+    );
+  });
 });
