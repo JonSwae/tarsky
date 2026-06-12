@@ -65,6 +65,17 @@ def test_start_rejects_live_flags_and_credentials():
 
 @respx.mock
 def test_bybit_connection_verifies_credentials_without_echoing_them():
+    respx.get("https://api.bybit.com/v5/market/time").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "retCode": 0,
+                "retMsg": "OK",
+                "result": {},
+                "time": 1_700_000_000_000,
+            },
+        )
+    )
     route = respx.get(
         "https://api.bybit.com/v5/account/wallet-balance"
         "?accountType=UNIFIED"

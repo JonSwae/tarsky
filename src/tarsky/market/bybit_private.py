@@ -61,10 +61,29 @@ class BybitPrivateClient:
             hashlib.sha256,
         ).hexdigest()
 
+    async def _get_server_time_ms(self) -> int:
+        try:
+            response = await self._client.get("/v5/market/time")
+            response.raise_for_status()
+        except httpx.HTTPError as error:
+            raise BybitApiError(
+                "Could not synchronize time with Bybit"
+            ) from error
+
+        payload: dict[str, Any] = response.json()
+        if payload.get("retCode") != 0:
+            raise BybitApiError(
+                f"{payload.get('retCode')}: {payload.get('retMsg')}"
+            )
+        timestamp_ms = int(payload.get("time") or 0)
+        if timestamp_ms <= 0:
+            raise BybitApiError("Bybit returned an invalid server time")
+        return timestamp_ms
+
     async def verify_account(self) -> dict[str, str]:
         params = {"accountType": "UNIFIED"}
         query_string = urlencode(params)
-        timestamp_ms = self._timestamp_ms()
+        timestamp_ms = await self._get_server_time_ms()
         signature = self.sign(
             api_key=self._api_key,
             secret=self._secret,
