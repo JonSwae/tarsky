@@ -4,9 +4,11 @@ from decimal import Decimal
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from tarsky.config import Settings
+from tarsky.market.bybit import BybitApiError
+from tarsky.market.bybit_private import BybitPrivateClient
 from tarsky.persistence.database import Database
 from tarsky.persistence.repositories import ActiveRunExists
 from tarsky.services.runtime import TarskyRuntime
@@ -64,6 +66,15 @@ class EngineToggleRequest(BaseModel):
     enabled: bool
 
 
+class BybitVerifyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    environment: Literal["mainnet", "testnet"] = "mainnet"
+    account_type: Literal["UNIFIED"] = "UNIFIED"
+    api_key: SecretStr = Field(min_length=8, max_length=256)
+    secret: SecretStr = Field(min_length=8, max_length=512)
+
+
 def create_app(
     *,
     settings: Settings | None = None,
@@ -89,8 +100,41 @@ def create_app(
             "ready": True,
             "execution_mode": "paper",
             "bybit_data_environment": "mainnet",
-            "private_credentials_accepted": False,
+            "credential_verification_available": True,
+            "private_credentials_persisted": False,
+            "live_order_route_available": False,
             "configured_engine_runtime": "isolated_workers",
+        }
+
+    @app.post("/api/exchanges/bybit/verify")
+    async def verify_bybit(
+        request: BybitVerifyRequest,
+    ) -> dict[str, object]:
+        api_key = request.api_key.get_secret_value()
+        secret = request.secret.get_secret_value()
+        base_url = (
+            "https://api.bybit.com"
+            if request.environment == "mainnet"
+            else "https://api-testnet.bybit.com"
+        )
+        try:
+            async with BybitPrivateClient(
+                api_key=api_key,
+                secret=secret,
+                base_url=base_url,
+            ) as client:
+                account = await client.verify_account()
+        except BybitApiError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return {
+            "connected": True,
+            "exchange": "bybit",
+            "environment": request.environment,
+            "account_type": account["account_type"],
+            "key_hint": f"...{api_key[-4:]}",
+            "total_equity": account["total_equity"],
+            "available_balance": account["available_balance"],
+            "credentials_persisted_by_server": False,
         }
 
     @app.post("/api/runs/start", status_code=status.HTTP_201_CREATED)

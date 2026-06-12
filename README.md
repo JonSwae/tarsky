@@ -45,6 +45,15 @@ Then start Tarsky:
 Open `http://127.0.0.1:8800/` for the control room. The API and dashboard
 share the same local process.
 
+The Exchange panel accepts Bybit HMAC credentials for an authenticated account
+check. Credentials are stored only in the browser's local storage and sent to
+the local verification endpoint when Connect is clicked. Tarsky does not write
+them to its database, run records, configuration, or logs. Clearing browser
+credentials removes them from that browser profile.
+
+Use a dedicated API key with the minimum required permissions and withdrawals
+disabled. Version 1 remains paper-only even when an account is connected.
+
 Useful endpoints:
 
 - `GET /api/health`
@@ -55,6 +64,7 @@ Useful endpoints:
 - `GET /api/runs/active`
 - `GET /api/dashboard`
 - `POST /api/cycles/run-once`
+- `POST /api/exchanges/bybit/verify`
 - `GET /api/engines`
 - `PATCH /api/engines/{engine_id}`
 

@@ -36,4 +36,32 @@ describe("Tarsky API client", () => {
 
     await expect(api.start({})).rejects.toThrow("another run is active");
   });
+
+  it("sends Bybit credentials only to the verification endpoint", async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ connected: true, key_hint: "...1234" }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.verifyBybit({
+      environment: "mainnet",
+      account_type: "UNIFIED",
+      api_key: "key",
+      secret: "secret",
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/exchanges/bybit/verify",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          environment: "mainnet",
+          account_type: "UNIFIED",
+          api_key: "key",
+          secret: "secret",
+        }),
+      }),
+    );
+  });
 });

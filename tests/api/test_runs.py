@@ -1,3 +1,5 @@
+import httpx
+import respx
 from fastapi.testclient import TestClient
 
 from tarsky.api import create_app
@@ -59,6 +61,52 @@ def test_start_rejects_live_flags_and_credentials():
     response = client.post("/api/runs/start", json=payload)
 
     assert response.status_code == 422
+
+
+@respx.mock
+def test_bybit_connection_verifies_credentials_without_echoing_them():
+    route = respx.get(
+        "https://api.bybit.com/v5/account/wallet-balance"
+        "?accountType=UNIFIED"
+    )
+    route.mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "retCode": 0,
+                "retMsg": "OK",
+                "result": {
+                    "list": [
+                        {
+                            "accountType": "UNIFIED",
+                            "totalEquity": "456.78",
+                            "totalAvailableBalance": "400.00",
+                        }
+                    ]
+                },
+                "time": 1_700_000_000_000,
+            },
+        )
+    )
+    client = make_client()
+
+    response = client.post(
+        "/api/exchanges/bybit/verify",
+        json={
+            "environment": "mainnet",
+            "account_type": "UNIFIED",
+            "api_key": "browser-only-key",
+            "secret": "browser-only-secret",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["connected"] is True
+    assert payload["key_hint"] == "...-key"
+    assert payload["total_equity"] == "456.78"
+    assert "browser-only-key" not in response.text
+    assert "browser-only-secret" not in response.text
 
 
 def test_engine_can_be_enabled_after_run_starts():

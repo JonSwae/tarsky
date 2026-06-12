@@ -5,18 +5,28 @@ import {
   CheckCircle,
   CirclesFour,
   Database,
+  Eye,
+  EyeSlash,
   Gauge,
   Lightning,
+  LinkSimple,
   Play,
+  PlugsConnected,
   Pulse,
   ShieldCheck,
   SlidersHorizontal,
   Stop,
+  Trash,
   TrendDown,
   Warning,
 } from "@phosphor-icons/react";
 
 import { api } from "./api";
+import {
+  clearBrowserCredentials,
+  loadBrowserCredentials,
+  saveBrowserCredentials,
+} from "./credentials";
 
 const ENGINE_LABELS = {
   milk: "Milk",
@@ -27,6 +37,12 @@ const ENGINE_LABELS = {
 };
 
 const DEFAULT_ENGINES = Object.keys(ENGINE_LABELS);
+const EMPTY_CREDENTIALS = {
+  environment: "mainnet",
+  account_type: "UNIFIED",
+  api_key: "",
+  secret: "",
+};
 
 function formatMoney(value) {
   const parsed = Number(value || 0);
@@ -96,6 +112,11 @@ export function App() {
   const [lastCycle, setLastCycle] = useState(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [showSecret, setShowSecret] = useState(false);
+  const [connection, setConnection] = useState(null);
+  const [credentials, setCredentials] = useState(
+    () => loadBrowserCredentials() || EMPTY_CREDENTIALS,
+  );
   const [config, setConfig] = useState({
     budget_mode: "portfolio",
     amount: "10000",
@@ -155,6 +176,33 @@ export function App() {
     setConfig((current) => ({ ...current, [field]: value }));
   }
 
+  function updateCredentials(field, value) {
+    setCredentials((current) => ({ ...current, [field]: value }));
+    setConnection(null);
+  }
+
+  async function connectBybit() {
+    setBusy("connect");
+    setError("");
+    try {
+      const result = await api.verifyBybit(credentials);
+      saveBrowserCredentials(credentials);
+      setConnection(result);
+    } catch (nextError) {
+      setConnection(null);
+      setError(nextError.message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  function disconnectBybit() {
+    clearBrowserCredentials();
+    setCredentials(EMPTY_CREDENTIALS);
+    setConnection(null);
+    setShowSecret(false);
+  }
+
   function toggleBeforeStart(engineId) {
     setEnabledEngines((current) =>
       current.includes(engineId)
@@ -197,6 +245,10 @@ export function App() {
           <a className="nav-item" href="#portfolio">
             <ChartLineUp size={19} />
             Portfolio
+          </a>
+          <a className="nav-item" href="#exchange">
+            <PlugsConnected size={19} />
+            Exchange
           </a>
           <a className="nav-item" href="#engines">
             <Lightning size={19} />
@@ -314,6 +366,165 @@ export function App() {
             note="idempotent paper fills"
             tone="positive"
           />
+        </section>
+
+        <section className="panel connection-panel" id="exchange">
+          <div className="panel-heading">
+            <div>
+              <span className="eyebrow">EXCHANGE CONNECTION</span>
+              <h2>Connect Bybit</h2>
+            </div>
+            <span
+              className={`status-pill ${
+                connection ? "status-ready" : "status-idle"
+              }`}
+            >
+              {connection ? "Connected" : "Browser local"}
+            </span>
+          </div>
+
+          <div className="connection-layout">
+            <div className="connection-form">
+              <div className="form-grid connection-fields">
+                <label>
+                  Exchange
+                  <select value="bybit" disabled>
+                    <option value="bybit">Bybit</option>
+                  </select>
+                </label>
+                <label>
+                  Environment
+                  <select
+                    value={credentials.environment}
+                    onChange={(event) =>
+                      updateCredentials("environment", event.target.value)
+                    }
+                  >
+                    <option value="mainnet">Mainnet</option>
+                    <option value="testnet">Testnet</option>
+                  </select>
+                </label>
+                <label>
+                  Account type
+                  <select value={credentials.account_type} disabled>
+                    <option value="UNIFIED">Unified account</option>
+                  </select>
+                </label>
+                <label>
+                  API key
+                  <input
+                    autoComplete="off"
+                    spellCheck="false"
+                    value={credentials.api_key}
+                    onChange={(event) =>
+                      updateCredentials("api_key", event.target.value.trim())
+                    }
+                    placeholder="Paste Bybit API key"
+                  />
+                </label>
+                <label className="secret-field">
+                  API secret
+                  <div className="secret-input">
+                    <input
+                      autoComplete="new-password"
+                      spellCheck="false"
+                      type={showSecret ? "text" : "password"}
+                      value={credentials.secret}
+                      onChange={(event) =>
+                        updateCredentials("secret", event.target.value.trim())
+                      }
+                      placeholder="Paste Bybit API secret"
+                    />
+                    <button
+                      className="secret-toggle"
+                      type="button"
+                      onClick={() => setShowSecret((current) => !current)}
+                      aria-label={showSecret ? "Hide API secret" : "Show API secret"}
+                    >
+                      {showSecret ? <EyeSlash size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
+                </label>
+              </div>
+
+              <div className="connection-actions">
+                <button
+                  className="primary-button"
+                  type="button"
+                  disabled={
+                    Boolean(busy) ||
+                    !credentials.api_key ||
+                    !credentials.secret
+                  }
+                  onClick={connectBybit}
+                >
+                  <LinkSimple size={18} weight="bold" />
+                  {busy === "connect"
+                    ? "Verifying"
+                    : connection
+                      ? "Refresh connection"
+                      : "Connect Bybit"}
+                </button>
+                <button
+                  className="secondary-button"
+                  type="button"
+                  disabled={Boolean(busy)}
+                  onClick={disconnectBybit}
+                >
+                  <Trash size={17} />
+                  Clear browser credentials
+                </button>
+              </div>
+            </div>
+
+            <aside className="connection-summary">
+              {connection ? (
+                <>
+                  <div className="connection-status">
+                    <CheckCircle size={24} weight="fill" />
+                    <div>
+                      <span>AUTHENTICATED</span>
+                      <strong>
+                        Bybit {titleCase(connection.environment)}{" "}
+                        {connection.key_hint}
+                      </strong>
+                    </div>
+                  </div>
+                  <dl>
+                    <div>
+                      <dt>Account type</dt>
+                      <dd>{connection.account_type}</dd>
+                    </div>
+                    <div>
+                      <dt>Total equity</dt>
+                      <dd>{formatMoney(connection.total_equity)}</dd>
+                    </div>
+                    <div>
+                      <dt>Available balance</dt>
+                      <dd>{formatMoney(connection.available_balance)}</dd>
+                    </div>
+                  </dl>
+                </>
+              ) : (
+                <div className="connection-empty">
+                  <PlugsConnected size={30} weight="duotone" />
+                  <strong>No authenticated account yet</strong>
+                  <span>
+                    Paper trading still works with public mainnet data. Connect
+                    to verify account access and balances.
+                  </span>
+                </div>
+              )}
+              <div className="credential-policy">
+                <ShieldCheck size={20} weight="duotone" />
+                <span>
+                  Saved only in this browser profile. Tarsky receives the values
+                  transiently for verification and does not write them to disk,
+                  its database, run records, or logs.
+                </span>
+              </div>
+            </aside>
+          </div>
         </section>
 
         <div className="content-grid">
@@ -559,7 +770,10 @@ export function App() {
             </div>
             <div className="safety-seal">
               <SlidersHorizontal size={20} />
-              <span>No exchange keys accepted. No live order route exists.</span>
+              <span>
+                Browser-local credentials are verification-only. No live order
+                route exists.
+              </span>
             </div>
           </article>
         </section>

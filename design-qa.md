@@ -2,10 +2,10 @@
 
 - source visual truth path: `C:\Users\Toochukwu\Documents\New project\TARS\mode-ui-check.png`
 - secondary density reference: `C:\Users\Toochukwu\Documents\New project\Blitz\ui\trading-site-preview-ready.png`
-- implementation screenshot path: `docs/qa/dashboard-idle-1440x1200.png`
+- implementation screenshot path: `docs/qa/dashboard-connection-1440x1600.png`
 - combined comparison path: `docs/qa/design-comparison.png`
-- viewport: `1440x1200`
-- state: idle, paper-only, all five engines enabled
+- viewport: `1440x1600`
+- state: idle, paper-only, exchange connection empty, all five engines enabled
 
 **Full-View Comparison Evidence**
 
@@ -13,17 +13,18 @@ The side-by-side comparison preserves the TARS command-desk structure: fixed
 left navigation, dark green surfaces, warm yellow primary actions, compact
 uppercase labels, bordered panels, and dense operational controls. Tarsky
 intentionally replaces the research form with portfolio metrics, autonomous
-run configuration, selectable workers, and risk controls. The card density and
-at-a-glance trading metrics also follow the useful information hierarchy of the
-Blitz reference.
+run configuration, a browser-local exchange connection form, selectable
+workers, and risk controls. The card density and at-a-glance trading metrics
+also follow the useful information hierarchy of the Blitz reference.
 
 **Focused Region Comparison Evidence**
 
 The native-resolution implementation capture was reviewed separately for the
-hero controls, metric cards, mission setup form, engine toggles, and empty
-portfolio state. A separate crop was not needed because these controls are
-legible at native resolution and the combined image establishes the overall
-layout relationship.
+hero controls, metric cards, exchange credential form, password visibility
+control, connection policy callout, mission setup form, engine toggles, and
+empty portfolio state. A separate crop was not needed because these controls
+are legible at native resolution and the combined image establishes the
+overall layout relationship.
 
 **Findings**
 
@@ -41,7 +42,7 @@ layout relationship.
   handcrafted SVG or CSS drawings.
 - Copy and content: labels describe Tarsky's actual paper execution behavior,
   including Bybit mainnet public data, 15-minute execution, 4-hour confirmation,
-  central risk, and next-cycle engine changes.
+  central risk, next-cycle engine changes, and browser-local credential handling.
 
 **Patches Made Since Previous QA Pass**
 
@@ -50,6 +51,10 @@ layout relationship.
 - Preserved the reference navigation and panel language while adapting the
   content to autonomous portfolio operation.
 - Added explicit paper-only and system-readiness indicators.
+- Added a full-width exchange connection panel using the existing form, panel,
+  status, icon, and security-callout language.
+- Kept credential fields visually subordinate to the primary Run action while
+  making connect, reveal, refresh, and clear states directly available.
 
 **Implementation Checklist**
 

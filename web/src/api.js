@@ -14,6 +14,11 @@ export const api = {
   preflight: () => request("/api/preflight"),
   dashboard: () => request("/api/dashboard"),
   engines: () => request("/api/engines"),
+  verifyBybit: (credentials) =>
+    request("/api/exchanges/bybit/verify", {
+      method: "POST",
+      body: JSON.stringify(credentials),
+    }),
   start: (config) =>
     request("/api/runs/start", {
       method: "POST",
