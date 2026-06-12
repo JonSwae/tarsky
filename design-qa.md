@@ -5,7 +5,7 @@
 - implementation screenshot path: `docs/qa/dashboard-connection-1440x1600.png`
 - combined comparison path: `docs/qa/design-comparison.png`
 - viewport: `1440x1600`
-- state: idle, paper-only, exchange connection empty, all five engines enabled
+- state: idle, paper plus demo controls, exchange connection empty, all five engines enabled
 
 **Full-View Comparison Evidence**
 
@@ -41,8 +41,9 @@ overall layout relationship.
   illustrative assets. Interface symbols use Phosphor icons rather than
   handcrafted SVG or CSS drawings.
 - Copy and content: labels describe Tarsky's actual paper execution behavior,
-  including Bybit mainnet public data, 15-minute execution, 4-hour confirmation,
-  central risk, next-cycle engine changes, and browser-local credential handling.
+  including demo-only private execution, 15-minute execution, 4-hour
+  confirmation, central risk, next-cycle engine changes, and separate
+  browser-local credential handling.
 
 **Patches Made Since Previous QA Pass**
 
@@ -55,6 +56,12 @@ overall layout relationship.
   status, icon, and security-callout language.
 - Kept credential fields visually subordinate to the primary Run action while
   making connect, reveal, refresh, and clear states directly available.
+- Added a visually distinct Bybit Demo workspace using the existing panel,
+  typography, icon, table, status, and emergency-control language.
+- Added reserve, sleeve, committed-margin, emergency-distance, and target
+  metrics plus an immutable order-preview table.
+- Kept mainnet and testnet explicitly read-only and labeled the exact
+  `api-demo.bybit.com` private domain in the confirmation flow.
 
 **Implementation Checklist**
 
@@ -62,11 +69,13 @@ overall layout relationship.
 - [x] Native-resolution control regions inspected.
 - [x] Primary, disabled, success, and emergency states are visually distinct.
 - [x] Dashboard controls are connected to the local API.
+- [x] Demo controls distinguish activation, preview, autonomous, halted, and
+  emergency states.
 - [x] No blocking visual mismatch remains.
 
 **Follow-up Polish**
 
-- P3: capture populated portfolio and active-cycle states after a live public
-  market-data smoke run is available.
+- P3: capture the populated demo preview and active autonomous state once the
+  in-app browser sandbox can reconnect to the local server.
 
 final result: passed

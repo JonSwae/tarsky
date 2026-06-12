@@ -522,3 +522,38 @@ async def test_emergency_monitor_closes_only_managed_lineage():
     )
     assert ("close", "BTCUSDT") in client.events
     assert ("close", "ETHUSDT") not in client.events
+
+
+async def test_target_equity_closes_managed_lineage_and_halts():
+    client = FakeDemoClient()
+    trading, _, _ = service(
+        [
+            evaluation(
+                "BTCUSDT",
+                [
+                    signal("milk", Side.SHORT, 0.8),
+                    signal("krieg", Side.SHORT, 0.7),
+                ],
+            )
+        ],
+        client=client,
+    )
+    await activate(trading)
+    batch = await trading.preview(DemoCycleConfig())
+    await trading.execute(batch.id, confirmed=True)
+    client.account["total_equity"] = Decimal("180000")
+    client.positions = [
+        {
+            "symbol": "BTCUSDT",
+            "side": "Sell",
+            "size": Decimal("1"),
+            "position_idx": 0,
+        }
+    ]
+    client.events.clear()
+
+    status = await trading.monitor()
+
+    assert status.target_reached is True
+    assert status.emergency_close is True
+    assert ("close", "BTCUSDT") in client.events
