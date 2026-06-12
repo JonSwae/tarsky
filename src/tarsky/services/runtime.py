@@ -175,6 +175,28 @@ class TarskyRuntime:
                 max_new_positions=max_new_positions,
             )
 
+    def demo_trader(self, market: BybitPublicClient) -> TraderService:
+        runtime = self._restore_active()
+        if runtime is None:
+            raise LookupError(
+                "start Tarsky and select agents before creating a demo preview"
+            )
+        return TraderService(
+            run_id=f"{runtime.run_id}:demo",
+            market=market,
+            engine_gateway=runtime.registry,
+            risk_engine=RiskEngine(
+                RiskLimits(portfolio_budget=Decimal("10000"))
+            ),
+            broker=PaperBroker(),
+            portfolio=PaperPortfolio(initial_cash=Decimal("10000")),
+            candidate_limit=self.settings.top_candidate_count,
+            performance=runtime.performance,
+            weighting=str(
+                runtime.config.get("weighting", "performance")
+            ),
+        )
+
     def _restore_active(self) -> ActiveRuntime | None:
         active = self.active_row()
         if active is None:

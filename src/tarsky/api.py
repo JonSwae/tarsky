@@ -7,10 +7,19 @@ from fastapi import FastAPI, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from tarsky.config import Settings
-from tarsky.market.bybit import BybitApiError
+from tarsky.demo.models import DemoCycleConfig
+from tarsky.demo.policy import DemoCapitalPolicy
+from tarsky.market.bybit import BybitApiError, BybitPublicClient
+from tarsky.market.bybit_demo import (
+    DEMO_BASE_URL,
+    BybitDemoClient,
+    BybitDemoError,
+)
 from tarsky.market.bybit_private import BybitPrivateClient
 from tarsky.persistence.database import Database
+from tarsky.persistence.demo import DemoRepository
 from tarsky.persistence.repositories import ActiveRunExists
+from tarsky.services.demo import DemoExecutionError, DemoTradingService
 from tarsky.services.runtime import TarskyRuntime
 
 
@@ -75,6 +84,51 @@ class BybitVerifyRequest(BaseModel):
     secret: SecretStr = Field(min_length=8, max_length=512)
 
 
+class DemoCredentialsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    api_key: SecretStr = Field(min_length=8, max_length=256)
+    secret: SecretStr = Field(min_length=8, max_length=512)
+
+
+class DemoActivateRequest(DemoCredentialsRequest):
+    initial_sleeve: Decimal = Field(
+        default=Decimal("10000"),
+        gt=0,
+        le=Decimal("10000"),
+    )
+    reserve_floor: Decimal = Field(
+        default=Decimal("90000"),
+        ge=Decimal("90000"),
+        le=Decimal("90000"),
+    )
+    target_equity: Decimal = Field(
+        default=Decimal("180000"),
+        gt=Decimal("100000"),
+    )
+
+
+class DemoPreviewRequest(DemoCredentialsRequest):
+    max_positions: int = Field(default=5, ge=1, le=8)
+    max_leverage: Decimal = Field(default=Decimal("5"), ge=1, le=10)
+    default_stop_distance_pct: Decimal = Field(
+        default=Decimal("2"),
+        gt=0,
+        le=10,
+    )
+    reward_to_risk: Decimal = Field(default=Decimal("2"), gt=0, le=10)
+    slippage_tolerance_pct: Decimal = Field(
+        default=Decimal("1"),
+        gt=0,
+        le=10,
+    )
+
+
+class DemoExecuteRequest(DemoCredentialsRequest):
+    preview_id: str = Field(min_length=1, max_length=100)
+    confirmed: bool
+
+
 def create_app(
     *,
     settings: Settings | None = None,
@@ -89,6 +143,14 @@ def create_app(
     app.state.settings = resolved_settings
     app.state.database = resolved_database
     app.state.runtime = runtime
+    app.state.demo_service_factory = (
+        lambda *, client, trader=None, clock_ms=None: DemoTradingService(
+            database=resolved_database,
+            trader=trader,
+            client=client,
+            clock_ms=clock_ms,
+        )
+    )
 
     @app.get("/api/health")
     def health() -> dict[str, str]:
@@ -103,6 +165,8 @@ def create_app(
             "credential_verification_available": True,
             "private_credentials_persisted": False,
             "live_order_route_available": False,
+            "bybit_demo_trading_available": True,
+            "bybit_demo_private_domain": DEMO_BASE_URL,
             "configured_engine_runtime": "isolated_workers",
         }
 
@@ -134,6 +198,161 @@ def create_app(
             "key_hint": f"...{api_key[-4:]}",
             "total_equity": account["total_equity"],
             "available_balance": account["available_balance"],
+            "credentials_persisted_by_server": False,
+        }
+
+    @app.post("/api/exchanges/bybit-demo/verify")
+    async def verify_bybit_demo(
+        request: DemoCredentialsRequest,
+    ) -> dict[str, object]:
+        try:
+            async with BybitDemoClient(
+                api_key=request.api_key.get_secret_value(),
+                secret=request.secret.get_secret_value(),
+                base_url=DEMO_BASE_URL,
+            ) as client:
+                account = await client.account_snapshot()
+        except BybitDemoError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return {
+            "connected": True,
+            "exchange": "bybit",
+            "environment": "demo",
+            "account_type": account["account_type"],
+            "total_equity": account["total_equity"],
+            "available_balance": account["available_balance"],
+            "credentials_persisted_by_server": False,
+            "private_domain": DEMO_BASE_URL,
+        }
+
+    @app.post("/api/demo/activate")
+    async def activate_demo(
+        request: DemoActivateRequest,
+    ) -> dict[str, object]:
+        policy = DemoCapitalPolicy(
+            initial_sleeve=request.initial_sleeve,
+            reserve_floor=request.reserve_floor,
+            target_equity=request.target_equity,
+        )
+        try:
+            async with _demo_client(request) as client:
+                service = app.state.demo_service_factory(
+                    client=client,
+                    trader=None,
+                )
+                activated = await service.activate(policy)
+        except (BybitDemoError, DemoExecutionError) as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return {
+            "activated": True,
+            "policy": activated.model_dump(mode="json"),
+            "credentials_persisted_by_server": False,
+        }
+
+    @app.post("/api/demo/cycles/preview")
+    async def preview_demo(
+        request: DemoPreviewRequest,
+    ) -> dict[str, object]:
+        try:
+            async with BybitPublicClient(
+                base_url=resolved_settings.bybit_rest_url
+            ) as market:
+                server_time_ms = await market.get_server_time_ms()
+                trader = runtime.demo_trader(market)
+                async with _demo_client(request) as client:
+                    service = app.state.demo_service_factory(
+                        client=client,
+                        trader=trader,
+                        clock_ms=lambda: server_time_ms,
+                    )
+                    await service.monitor()
+                    preview = await service.preview(
+                        DemoCycleConfig(
+                            max_positions=request.max_positions,
+                            max_leverage=request.max_leverage,
+                            default_stop_distance_pct=(
+                                request.default_stop_distance_pct
+                            ),
+                            reward_to_risk=request.reward_to_risk,
+                            slippage_tolerance_pct=(
+                                request.slippage_tolerance_pct
+                            ),
+                        )
+                    )
+        except (
+            BybitApiError,
+            BybitDemoError,
+            DemoExecutionError,
+            LookupError,
+        ) as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        return preview.model_dump(mode="json")
+
+    @app.post("/api/demo/cycles/execute")
+    async def execute_demo(
+        request: DemoExecuteRequest,
+    ) -> dict[str, object]:
+        try:
+            async with _demo_client(request) as client:
+                service = app.state.demo_service_factory(
+                    client=client,
+                    trader=None,
+                )
+                result = await service.execute(
+                    request.preview_id,
+                    confirmed=request.confirmed,
+                )
+        except (BybitDemoError, DemoExecutionError, LookupError) as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return result.model_dump(mode="json")
+
+    @app.post("/api/demo/monitor")
+    async def monitor_demo(
+        request: DemoCredentialsRequest,
+    ) -> dict[str, object]:
+        try:
+            async with _demo_client(request) as client:
+                service = app.state.demo_service_factory(
+                    client=client,
+                    trader=None,
+                )
+                result = await service.monitor()
+        except (BybitDemoError, DemoExecutionError, LookupError) as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return result.model_dump(mode="json")
+
+    @app.post("/api/demo/emergency-stop")
+    async def emergency_stop_demo(
+        request: DemoCredentialsRequest,
+    ) -> dict[str, object]:
+        try:
+            async with _demo_client(request) as client:
+                service = app.state.demo_service_factory(
+                    client=client,
+                    trader=None,
+                )
+                result = await service.emergency_stop()
+        except (BybitDemoError, DemoExecutionError, LookupError) as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return result.model_dump(mode="json")
+
+    @app.get("/api/demo/status")
+    def demo_status() -> dict[str, object]:
+        with resolved_database.session() as session:
+            repository = DemoRepository(session)
+            policy = repository.latest_policy()
+            managed = repository.managed_orders()
+            realized_pnl = repository.realized_pnl()
+        return {
+            "policy": (
+                policy.model_dump(mode="json")
+                if policy is not None
+                else None
+            ),
+            "managed_orders": [
+                order.model_dump(mode="json") for order in managed
+            ],
+            "realized_tarsky_pnl": str(realized_pnl),
             "credentials_persisted_by_server": False,
         }
 
@@ -227,3 +446,13 @@ def create_app(
         }
 
     return app
+
+
+def _demo_client(
+    request: DemoCredentialsRequest,
+) -> BybitDemoClient:
+    return BybitDemoClient(
+        api_key=request.api_key.get_secret_value(),
+        secret=request.secret.get_secret_value(),
+        base_url=DEMO_BASE_URL,
+    )

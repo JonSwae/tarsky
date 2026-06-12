@@ -86,7 +86,7 @@ class DemoTradingService:
         self,
         *,
         database: Database,
-        trader: CandidateEvaluator,
+        trader: CandidateEvaluator | None,
         client: DemoClient,
         clock_ms: Callable[[], int] | None = None,
     ) -> None:
@@ -96,10 +96,13 @@ class DemoTradingService:
         self.clock_ms = clock_ms or (lambda: time.time_ns() // 1_000_000)
         self.consensus = DemoConsensus()
 
-    async def activate(self) -> DemoPolicyRecord:
+    async def activate(
+        self,
+        policy: DemoCapitalPolicy | None = None,
+    ) -> DemoPolicyRecord:
         account = await self.client.account_snapshot()
         total_equity = Decimal(str(account["total_equity"]))
-        policy = DemoCapitalPolicy()
+        policy = policy or DemoCapitalPolicy()
         required = policy.reserve_floor + policy.initial_sleeve
         if total_equity < required:
             raise DemoExecutionError(
@@ -132,6 +135,10 @@ class DemoTradingService:
         capital = policy.evaluate(state)
         if not capital.entries_enabled:
             raise DemoExecutionError("demo entries are disabled")
+        if self.trader is None:
+            raise DemoExecutionError(
+                "an active Tarsky agent selection is required"
+            )
 
         evaluations = await self.trader.evaluate_candidates(now_ms)
         occupied_symbols = {

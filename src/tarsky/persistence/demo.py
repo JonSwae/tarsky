@@ -69,6 +69,14 @@ class DemoRepository:
         )
         return self._policy_model(row) if row is not None else None
 
+    def latest_policy(self) -> DemoPolicyRecord | None:
+        row = self._session.scalar(
+            select(DemoPolicyRow).order_by(
+                DemoPolicyRow.activated_at_ms.desc()
+            )
+        )
+        return self._policy_model(row) if row is not None else None
+
     def mark_halted(
         self,
         reason: str,
