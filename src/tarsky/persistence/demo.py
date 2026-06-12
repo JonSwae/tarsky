@@ -187,6 +187,31 @@ class DemoRepository:
             for row in self._session.scalars(statement)
         ]
 
+    def update_order(
+        self,
+        order_link_id: str,
+        *,
+        state: str,
+        updated_at_ms: int,
+        bybit_order_id: str | None = None,
+    ) -> DemoManagedOrder:
+        row = self._session.get(DemoManagedOrderRow, order_link_id)
+        if row is None:
+            raise LookupError(f"order {order_link_id} is not managed")
+        row.state = state
+        row.updated_at_ms = updated_at_ms
+        if bybit_order_id is not None:
+            row.bybit_order_id = bybit_order_id
+        values = dict(row.payload)
+        values.update(
+            state=state,
+            updated_at_ms=updated_at_ms,
+            bybit_order_id=row.bybit_order_id,
+        )
+        row.payload = values
+        self._session.flush()
+        return self._managed_order_model(row)
+
     def record_execution(
         self,
         execution: DemoExecutionRecord,

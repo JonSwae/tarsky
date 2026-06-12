@@ -158,3 +158,31 @@ async def test_cycle_respects_requested_new_position_limit():
     assert result.orders_created == 5
     assert result.positions_opened == 5
     assert portfolio.snapshot().open_position_count == 5
+
+
+async def test_candidate_evaluation_is_read_only_and_linear_only():
+    cycle_time_ms = 40 * 86_400_000
+    market = FakeBybit(cycle_time_ms)
+    portfolio = PaperPortfolio(initial_cash=Decimal("10000"))
+    service = TraderService(
+        run_id="run-1",
+        market=market,
+        engine_gateway=AlwaysLongGateway(),
+        risk_engine=RiskEngine(RiskLimits()),
+        broker=PaperBroker(),
+        portfolio=portfolio,
+        candidate_limit=3,
+    )
+
+    evaluations = await service.evaluate_candidates(cycle_time_ms)
+
+    assert len(evaluations) == 3
+    assert all(
+        evaluation.candidate.category is MarketCategory.LINEAR
+        for evaluation in evaluations
+    )
+    assert all(len(evaluation.signals) == 1 for evaluation in evaluations)
+    assert all(
+        evaluation.volatility_pct > 0 for evaluation in evaluations
+    )
+    assert portfolio.snapshot().open_position_count == 0

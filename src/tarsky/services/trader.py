@@ -59,6 +59,17 @@ class CycleResult:
     positions_opened: int
 
 
+@dataclass(frozen=True)
+class CandidateEvaluation:
+    cycle_id: str
+    candidate: Candidate
+    signals: tuple[AgentSignal, ...]
+    weights: dict[str, float] | None
+    sample_counts: dict[str, int] | None
+    engine_health: dict[str, str]
+    volatility_pct: Decimal
+
+
 class TraderService:
     def __init__(
         self,
@@ -91,6 +102,81 @@ class TraderService:
             tuple[list[Candle], list[Candle]],
         ] = {}
         self._candle_semaphore = asyncio.Semaphore(5)
+
+    async def evaluate_candidates(
+        self,
+        cycle_time_ms: int,
+    ) -> tuple[CandidateEvaluation, ...]:
+        self._candle_cache.clear()
+        cycle_id = f"{self.run_id}:{cycle_time_ms}"
+        instruments, tickers = await asyncio.gather(
+            self.market.list_instruments(MarketCategory.LINEAR),
+            self.market.list_tickers(MarketCategory.LINEAR),
+        )
+        quote_rates = self._quote_rates(instruments, tickers)
+        policy = EligibilityPolicy(now_ms=cycle_time_ms)
+        ticker_map = {ticker.symbol: ticker for ticker in tickers}
+        eligible: list[Candidate] = []
+        for instrument in instruments:
+            ticker = ticker_map.get(instrument.symbol)
+            if ticker is None:
+                continue
+            result = policy.evaluate(
+                instrument,
+                ticker,
+                quote_rates.get(instrument.quote_coin),
+            )
+            if result.eligible:
+                eligible.append(
+                    Candidate(
+                        instrument=instrument,
+                        ticker=ticker,
+                        turnover_usdt=result.turnover_usdt,
+                        spread_bps=result.spread_bps,
+                    )
+                )
+
+        pre_ranked = rank_candidates(eligible, limit=self.candidate_limit)
+        enriched = await asyncio.gather(
+            *(self._enrich(candidate) for candidate in pre_ranked)
+        )
+        candidates = rank_candidates(
+            enriched,
+            limit=self.candidate_limit,
+        )
+        output: list[CandidateEvaluation] = []
+        for candidate in candidates:
+            candles_15m, candles_4h = await self._candles(candidate)
+            request = AgentRequest(
+                run_id=self.run_id,
+                cycle_id=cycle_id,
+                cycle_time_ms=cycle_time_ms,
+                instrument=candidate.instrument,
+                ticker=candidate.ticker,
+                candles_15m=tuple(candles_15m),
+                candles_4h=tuple(candles_4h),
+                portfolio=self.portfolio.snapshot(),
+            )
+            signals = await self.engine_gateway.evaluate(request)
+            weights, sample_counts = self._engine_weights(
+                signals,
+                candidate,
+                candles_4h,
+            )
+            health_reader = getattr(self.engine_gateway, "health", None)
+            health = health_reader() if health_reader is not None else {}
+            output.append(
+                CandidateEvaluation(
+                    cycle_id=cycle_id,
+                    candidate=candidate,
+                    signals=tuple(signals),
+                    weights=weights,
+                    sample_counts=sample_counts,
+                    engine_health=health,
+                    volatility_pct=self._volatility_pct(candles_15m),
+                )
+            )
+        return tuple(output)
 
     async def run_cycle(
         self,

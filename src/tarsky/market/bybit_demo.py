@@ -156,6 +156,7 @@ class BybitDemoClient:
                     "quantity": _decimal(raw.get("execQty")),
                     "price": _decimal(raw.get("execPrice")),
                     "fee": _decimal(raw.get("execFee")),
+                    "closed_pnl": _decimal(raw.get("closedPnl")),
                     "executed_at_ms": int(raw.get("execTime") or 0),
                 }
             )

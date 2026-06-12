@@ -183,3 +183,44 @@ async def test_demo_api_error_redacts_credentials():
     assert "10003" in message
     assert "demo-public-key" not in message
     assert "demo-private-secret" not in message
+
+
+@respx.mock
+async def test_executions_include_closed_pnl_for_managed_reinvestment():
+    mock_server_time()
+    respx.get(
+        f"{DEMO_BASE_URL}/v5/execution/list"
+        "?category=linear&orderLinkId=tsk-order-1"
+    ).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "retCode": 0,
+                "retMsg": "OK",
+                "result": {
+                    "list": [
+                        {
+                            "execId": "exec-1",
+                            "orderId": "order-1",
+                            "orderLinkId": "tsk-order-1",
+                            "symbol": "BTCUSDT",
+                            "side": "Sell",
+                            "execQty": "0.1",
+                            "execPrice": "101000",
+                            "execFee": "2",
+                            "closedPnl": "250",
+                            "execTime": "1781256805361",
+                        }
+                    ]
+                },
+            },
+        )
+    )
+
+    async with BybitDemoClient(
+        api_key="demo-public-key",
+        secret="demo-private-secret",
+    ) as client:
+        executions = await client.executions(order_link_id="tsk-order-1")
+
+    assert executions[0]["closed_pnl"] == Decimal("250")

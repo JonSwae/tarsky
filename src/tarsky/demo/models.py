@@ -67,6 +67,11 @@ class DemoOrderIntent(DemoModel):
     candidate_risk: Decimal = Field(ge=0)
     estimated_fees: Decimal = Field(ge=0)
     estimated_slippage: Decimal = Field(ge=0)
+    slippage_tolerance_pct: Decimal = Field(
+        default=Decimal("1"),
+        gt=0,
+        le=10,
+    )
     worst_case_equity: Decimal = Field(ge=0)
 
 
@@ -117,3 +122,38 @@ class DemoExecutionRecord(DemoModel):
     fee: Decimal = Field(ge=0)
     realized_pnl: Decimal
     executed_at_ms: int = Field(ge=0)
+
+
+class DemoCycleConfig(DemoModel):
+    max_positions: int = Field(default=5, ge=1, le=8)
+    max_leverage: Decimal = Field(default=Decimal("5"), ge=1, le=10)
+    preview_ttl_ms: int = Field(default=60_000, ge=5_000, le=300_000)
+    default_stop_distance_pct: Decimal = Field(
+        default=Decimal("2"),
+        gt=0,
+        le=10,
+    )
+    reward_to_risk: Decimal = Field(default=Decimal("2"), gt=0, le=10)
+    slippage_tolerance_pct: Decimal = Field(
+        default=Decimal("1"),
+        gt=0,
+        le=10,
+    )
+
+
+class DemoExecutionResult(DemoModel):
+    preview_id: str
+    status: str
+    order_link_ids: tuple[str, ...] = ()
+    reason: str | None = None
+
+
+class DemoMonitorStatus(DemoModel):
+    capital: DemoCapitalStatus
+    entries_enabled: bool
+    emergency_close: bool
+    target_reached: bool
+    managed_order_count: int = Field(ge=0)
+    managed_position_count: int = Field(ge=0)
+    cancelled_order_count: int = Field(ge=0)
+    closed_position_count: int = Field(ge=0)
