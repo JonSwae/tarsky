@@ -58,6 +58,19 @@ export const api = {
       method: "POST",
       body: JSON.stringify(credentials),
     }),
+  startDemoAutonomy: (credentials, config = {}, confirmed = false) =>
+    request("/api/demo/autonomy/start", {
+      method: "POST",
+      body: JSON.stringify({
+        ...credentials,
+        ...config,
+        confirmed,
+      }),
+    }),
+  stopDemoAutonomy: () =>
+    request("/api/demo/autonomy/stop", { method: "POST" }),
+  emergencyStopDemoAutonomy: () =>
+    request("/api/demo/autonomy/emergency-stop", { method: "POST" }),
   demoStatus: () => request("/api/demo/status"),
   start: (config) =>
     request("/api/runs/start", {

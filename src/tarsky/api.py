@@ -20,6 +20,7 @@ from tarsky.persistence.database import Database
 from tarsky.persistence.demo import DemoRepository
 from tarsky.persistence.repositories import ActiveRunExists
 from tarsky.services.demo import DemoExecutionError, DemoTradingService
+from tarsky.services.demo_automation import DemoAutomationController
 from tarsky.services.runtime import TarskyRuntime
 
 
@@ -129,6 +130,48 @@ class DemoExecuteRequest(DemoCredentialsRequest):
     confirmed: bool
 
 
+class DemoAutonomyStartRequest(DemoCredentialsRequest):
+    confirmed: bool
+    max_positions: int = Field(default=5, ge=1, le=8)
+    max_leverage: Decimal = Field(default=Decimal("5"), ge=1, le=10)
+    default_stop_distance_pct: Decimal = Field(
+        default=Decimal("2"),
+        gt=0,
+        le=10,
+    )
+    reward_to_risk: Decimal = Field(default=Decimal("2"), gt=0, le=10)
+    slippage_tolerance_pct: Decimal = Field(
+        default=Decimal("1"),
+        gt=0,
+        le=10,
+    )
+    daily_loss_pct: Decimal = Field(default=Decimal("3"), gt=0, le=100)
+    engine_ids: list[str] = Field(
+        default_factory=lambda: [
+            "milk",
+            "krieg",
+            "blitz",
+            "original_tars",
+            "learning_tars",
+        ],
+        min_length=1,
+    )
+    weighting: Literal["performance", "equal"] = "performance"
+
+    @field_validator("engine_ids")
+    @classmethod
+    def validate_engines(cls, engine_ids: list[str]) -> list[str]:
+        normalized = list(
+            dict.fromkeys(item.strip().lower() for item in engine_ids)
+        )
+        unknown = set(normalized) - KNOWN_ENGINES
+        if unknown:
+            raise ValueError(
+                f"unknown engines: {', '.join(sorted(unknown))}"
+            )
+        return normalized
+
+
 def create_app(
     *,
     settings: Settings | None = None,
@@ -143,6 +186,11 @@ def create_app(
     app.state.settings = resolved_settings
     app.state.database = resolved_database
     app.state.runtime = runtime
+    app.state.demo_automation = DemoAutomationController(
+        settings=resolved_settings,
+        database=resolved_database,
+        runtime=runtime,
+    )
     app.state.demo_service_factory = (
         lambda *, client, trader=None, clock_ms=None: DemoTradingService(
             database=resolved_database,
@@ -167,6 +215,8 @@ def create_app(
             "live_order_route_available": False,
             "bybit_demo_trading_available": True,
             "bybit_demo_private_domain": DEMO_BASE_URL,
+            "browser_required_for_demo_autonomy": False,
+            "demo_credentials_storage": "server_process_memory_only",
             "configured_engine_runtime": "isolated_workers",
         }
 
@@ -336,6 +386,59 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(error)) from error
         return result.model_dump(mode="json")
 
+    @app.post("/api/demo/autonomy/start")
+    async def start_demo_autonomy(
+        request: DemoAutonomyStartRequest,
+    ) -> dict[str, object]:
+        try:
+            result = await app.state.demo_automation.start(
+                api_key=request.api_key.get_secret_value(),
+                secret=request.secret.get_secret_value(),
+                config=DemoCycleConfig(
+                    max_positions=request.max_positions,
+                    max_leverage=request.max_leverage,
+                    default_stop_distance_pct=(
+                        request.default_stop_distance_pct
+                    ),
+                    reward_to_risk=request.reward_to_risk,
+                    slippage_tolerance_pct=(
+                        request.slippage_tolerance_pct
+                    ),
+                ),
+                run_config={
+                    "budget_mode": "portfolio",
+                    "amount": "10000",
+                    "max_leverage": str(request.max_leverage),
+                    "daily_loss_pct": str(request.daily_loss_pct),
+                    "engine_ids": request.engine_ids,
+                    "weighting": request.weighting,
+                    "engine_selection": "adaptive",
+                    "market_selection": "autonomous",
+                    "symbols": [],
+                },
+                confirmed=request.confirmed,
+            )
+        except (
+            BybitApiError,
+            BybitDemoError,
+            DemoExecutionError,
+            LookupError,
+        ) as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return result
+
+    @app.post("/api/demo/autonomy/stop")
+    def stop_demo_autonomy() -> dict[str, object]:
+        return app.state.demo_automation.stop("manual")
+
+    @app.post("/api/demo/autonomy/emergency-stop")
+    async def emergency_stop_demo_autonomy() -> dict[str, object]:
+        try:
+            result = await app.state.demo_automation.emergency_stop()
+        except (BybitDemoError, DemoExecutionError, LookupError) as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return result.model_dump(mode="json")
+
     @app.get("/api/demo/status")
     def demo_status() -> dict[str, object]:
         with resolved_database.session() as session:
@@ -354,6 +457,7 @@ def create_app(
             ],
             "realized_tarsky_pnl": str(realized_pnl),
             "credentials_persisted_by_server": False,
+            "automation": app.state.demo_automation.status(),
         }
 
     @app.post("/api/runs/start", status_code=status.HTTP_201_CREATED)

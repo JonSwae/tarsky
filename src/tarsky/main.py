@@ -10,12 +10,16 @@ from tarsky.scheduler import TarskyScheduler
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    scheduler = TarskyScheduler(app.state.runtime)
+    scheduler = TarskyScheduler(
+        app.state.runtime,
+        app.state.demo_automation,
+    )
     scheduler.start()
     app.state.scheduler = scheduler
     try:
         yield
     finally:
+        app.state.demo_automation.stop("server_shutdown")
         scheduler.shutdown()
 
 

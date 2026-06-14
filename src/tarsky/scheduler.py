@@ -7,8 +7,13 @@ from tarsky.services.runtime import TarskyRuntime
 
 
 class TarskyScheduler:
-    def __init__(self, runtime: TarskyRuntime) -> None:
+    def __init__(
+        self,
+        runtime: TarskyRuntime,
+        demo_automation: object | None = None,
+    ) -> None:
         self.runtime = runtime
+        self.demo_automation = demo_automation
         self.scheduler = AsyncIOScheduler(timezone="UTC")
         self.scheduler.add_job(
             self._run_cycle,
@@ -29,6 +34,12 @@ class TarskyScheduler:
             self.scheduler.shutdown(wait=False)
 
     async def _run_cycle(self) -> None:
+        if (
+            self.demo_automation is not None
+            and self.demo_automation.status()["active"]
+        ):
+            await self.demo_automation.run_cycle()
+            return
         if self.runtime.active_row() is None:
             return
         await self.runtime.run_once()

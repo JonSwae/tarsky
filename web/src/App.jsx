@@ -595,7 +595,11 @@ export function App() {
           connected={Boolean(demoConnection)}
           isRunning={isRunning}
           maxLeverage={config.max_leverage}
+          dailyLossPct={config.daily_loss_pct}
+          engineIds={enabledEngines}
+          weighting={config.weighting}
           onError={setError}
+          onStarted={refresh}
         />
 
         <div className="content-grid">

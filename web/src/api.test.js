@@ -115,4 +115,55 @@ describe("Tarsky API client", () => {
       }),
     );
   });
+
+  it("authorizes server-owned autonomy with the selected agents", async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        active: true,
+        continues_without_browser: true,
+      }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.startDemoAutonomy(
+      { api_key: "demo-key", secret: "demo-secret" },
+      {
+        engine_ids: ["milk", "krieg"],
+        weighting: "performance",
+        max_leverage: "5",
+      },
+      true,
+    );
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/demo/autonomy/start",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          api_key: "demo-key",
+          secret: "demo-secret",
+          engine_ids: ["milk", "krieg"],
+          weighting: "performance",
+          max_leverage: "5",
+          confirmed: true,
+        }),
+      }),
+    );
+  });
+
+  it("can pause server autonomy after the interface is reopened", async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ active: false }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.stopDemoAutonomy();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/demo/autonomy/stop",
+      expect.objectContaining({ method: "POST" }),
+    );
+  });
 });

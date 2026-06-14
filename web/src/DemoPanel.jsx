@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ArrowClockwise,
   CheckCircle,
@@ -41,7 +41,11 @@ export function DemoPanel({
   connected,
   isRunning,
   maxLeverage,
+  dailyLossPct,
+  engineIds,
+  weighting,
   onError,
+  onStarted,
 }) {
   const [status, setStatus] = useState(null);
   const [monitor, setMonitor] = useState(null);
@@ -49,78 +53,52 @@ export function DemoPanel({
   const [execution, setExecution] = useState(null);
   const [busy, setBusy] = useState("");
   const [confirmed, setConfirmed] = useState(false);
-  const [autonomous, setAutonomous] = useState(false);
-  const cycleLock = useRef(false);
 
   const refreshStatus = useCallback(async () => {
     const next = await api.demoStatus();
     setStatus(next);
+    if (next.automation?.last_monitor) {
+      setMonitor(next.automation.last_monitor);
+    }
     return next;
   }, []);
 
   useEffect(() => {
     refreshStatus().catch(() => {});
-  }, [refreshStatus]);
-
-  const runCycle = useCallback(
-    async ({ execute = false } = {}) => {
-      if (!connected || cycleLock.current) return;
-      cycleLock.current = true;
-      setBusy(execute ? "autonomous-cycle" : "preview");
-      onError("");
-      try {
-        const nextMonitor = await api.monitorDemo(credentials);
-        setMonitor(nextMonitor);
-        if (nextMonitor.emergency_close) {
-          setAutonomous(false);
-          await refreshStatus();
-          return;
-        }
-        const nextPreview = await api.previewDemo(credentials, {
-          max_positions: 5,
-          max_leverage: String(maxLeverage || 5),
-          default_stop_distance_pct: "2",
-          reward_to_risk: "2",
-          slippage_tolerance_pct: "1",
-        });
-        setPreview(nextPreview);
-        setExecution(null);
-        if (execute && nextPreview.orders?.length) {
-          const nextExecution = await api.executeDemo(
-            credentials,
-            nextPreview.id,
-            true,
-          );
-          setExecution(nextExecution);
-          const afterExecution = await api.monitorDemo(credentials);
-          setMonitor(afterExecution);
-          if (nextExecution.status === "halted") setAutonomous(false);
-        }
-        await refreshStatus();
-      } catch (nextError) {
-        setAutonomous(false);
-        onError(nextError.message);
-      } finally {
-        setBusy("");
-        cycleLock.current = false;
-      }
-    },
-    [connected, credentials, maxLeverage, onError, refreshStatus],
-  );
-
-  useEffect(() => {
-    if (!autonomous || !connected || !isRunning) return undefined;
-    runCycle({ execute: true });
     const timer = window.setInterval(
-      () => runCycle({ execute: true }),
-      15 * 60 * 1000,
+      () => refreshStatus().catch(() => {}),
+      5_000,
     );
     return () => window.clearInterval(timer);
-  }, [autonomous, connected, isRunning, runCycle]);
+  }, [refreshStatus]);
 
-  useEffect(() => {
-    if (!connected || !isRunning) setAutonomous(false);
-  }, [connected, isRunning]);
+  async function previewCycle() {
+    if (!connected) return;
+    setBusy("preview");
+    onError("");
+    try {
+      const nextMonitor = await api.monitorDemo(credentials);
+      setMonitor(nextMonitor);
+      if (nextMonitor.emergency_close) {
+        await refreshStatus();
+        return;
+      }
+      const nextPreview = await api.previewDemo(credentials, {
+        max_positions: 5,
+        max_leverage: String(maxLeverage || 5),
+        default_stop_distance_pct: "2",
+        reward_to_risk: "2",
+        slippage_tolerance_pct: "1",
+      });
+      setPreview(nextPreview);
+      setExecution(null);
+      await refreshStatus();
+    } catch (nextError) {
+      onError(nextError.message);
+    } finally {
+      setBusy("");
+    }
+  }
 
   async function activate() {
     setBusy("activate");
@@ -163,8 +141,9 @@ export function DemoPanel({
     setBusy("emergency");
     onError("");
     try {
-      setAutonomous(false);
-      const result = await api.emergencyStopDemo(credentials);
+      const result = autonomous
+        ? await api.emergencyStopDemoAutonomy()
+        : await api.emergencyStopDemo(credentials);
       setMonitor(result);
       setPreview(null);
       setConfirmed(false);
@@ -176,7 +155,51 @@ export function DemoPanel({
     }
   }
 
+  async function startAutonomy() {
+    if (!connected || !confirmed) return;
+    setBusy("start-autonomy");
+    onError("");
+    try {
+      await api.startDemoAutonomy(
+        credentials,
+        {
+          max_positions: 5,
+          max_leverage: String(maxLeverage || 5),
+          default_stop_distance_pct: "2",
+          reward_to_risk: "2",
+          slippage_tolerance_pct: "1",
+          daily_loss_pct: String(dailyLossPct || 3),
+          engine_ids: engineIds,
+          weighting,
+        },
+        true,
+      );
+      setConfirmed(false);
+      await refreshStatus();
+      await onStarted?.();
+    } catch (nextError) {
+      onError(nextError.message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function pauseAutonomy() {
+    setBusy("pause-autonomy");
+    onError("");
+    try {
+      await api.stopDemoAutonomy();
+      await refreshStatus();
+    } catch (nextError) {
+      onError(nextError.message);
+    } finally {
+      setBusy("");
+    }
+  }
+
   const policy = status?.policy;
+  const automation = status?.automation;
+  const autonomous = Boolean(automation?.active);
   const capital = monitor?.capital;
   const policyActive = policy?.status === "active";
   const targetProgress = Math.max(
@@ -215,7 +238,7 @@ export function DemoPanel({
           <button
             className="danger-button"
             type="button"
-            disabled={!connected || Boolean(busy)}
+            disabled={(!connected && !autonomous) || Boolean(busy)}
             onClick={emergencyStop}
           >
             <Warning size={17} weight="fill" />
@@ -319,7 +342,7 @@ export function DemoPanel({
             <input
               type="checkbox"
               checked={confirmed}
-              disabled={!canOperate || Boolean(busy)}
+              disabled={!connected || autonomous || Boolean(busy)}
               onChange={(event) => setConfirmed(event.target.checked)}
             />
             <span>
@@ -333,7 +356,7 @@ export function DemoPanel({
               className="secondary-button"
               type="button"
               disabled={!canOperate || Boolean(busy)}
-              onClick={() => runCycle({ execute: false })}
+              onClick={previewCycle}
             >
               <ArrowClockwise size={17} />
               {busy === "preview" ? "Scanning" : "Preview next batch"}
@@ -341,16 +364,37 @@ export function DemoPanel({
             <button
               className={autonomous ? "secondary-button" : "primary-button"}
               type="button"
-              disabled={!canOperate || !confirmed || Boolean(busy)}
-              onClick={() => setAutonomous((current) => !current)}
+              disabled={
+                Boolean(busy) ||
+                (!autonomous &&
+                  (!connected || !confirmed || engineIds.length === 0))
+              }
+              onClick={autonomous ? pauseAutonomy : startAutonomy}
             >
               {autonomous ? <Stop size={17} /> : <Play size={17} weight="fill" />}
-              {autonomous ? "Pause autonomy" : "Enable autonomy"}
+              {busy === "pause-autonomy"
+                ? "Pausing"
+                : busy === "start-autonomy"
+                  ? "Starting"
+                  : autonomous
+                    ? "Pause autonomy"
+                    : "Start Tarsky autonomy"}
             </button>
           </div>
           <small className="tab-requirement">
-            Autonomous cycles run only while this browser tab remains open.
+            The Tarsky server keeps trading every 15 minutes after this tab
+            closes. Reopen this interface anytime to inspect, pause, or
+            emergency-stop it.
           </small>
+          {automation?.last_cycle_status ? (
+            <small className="tab-requirement">
+              Last cycle: {titleCase(automation.last_cycle_status)}
+              {automation.last_cycle_at_ms
+                ? ` at ${new Date(automation.last_cycle_at_ms).toLocaleTimeString()}`
+                : ""}
+              {automation.last_error ? ` - ${automation.last_error}` : ""}
+            </small>
+          ) : null}
         </div>
       </div>
 

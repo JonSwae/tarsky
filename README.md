@@ -88,10 +88,13 @@ Learning TARS count as one family. Long and short signals use the same rule.
 Every batch is previewed with quantity, leverage, margin, notional, stop,
 target, selected families, and modeled worst-case equity before execution.
 
-Autonomous demo cycles run every 15 minutes only while the dashboard tab remains
-open. The monitor runs before each cycle. Emergency stop cancels only
-Tarsky-managed order IDs and closes only managed symbol/direction lineage.
-Use a dedicated demo subaccount without unrelated positions on the same symbols.
+Autonomous demo cycles run in the Tarsky server process every 15 minutes. The
+dashboard can be closed and reopened to inspect, pause, or emergency-stop the
+run. Demo credentials are held only in server process memory after explicit
+authorization; stopping or restarting Tarsky clears them and pauses autonomy.
+The monitor runs before each cycle. Emergency stop cancels only Tarsky-managed
+order IDs and closes only managed symbol/direction lineage. Use a dedicated
+demo subaccount without unrelated positions on the same symbols.
 
 Useful endpoints:
 

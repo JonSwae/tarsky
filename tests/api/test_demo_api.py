@@ -127,3 +127,117 @@ def test_no_mainnet_order_endpoint_exists(monkeypatch):
     assert "/api/mainnet/order" not in routes
     assert "/api/exchanges/bybit/order" not in routes
     assert "/api/demo/cycles/execute" in routes
+
+
+class FakeAutomation:
+    def __init__(self):
+        self.started = None
+        self.stopped = False
+        self.emergency = False
+
+    async def start(self, **kwargs):
+        self.started = kwargs
+        return {
+            "active": True,
+            "credentials_loaded_in_memory": True,
+            "continues_without_browser": True,
+        }
+
+    def stop(self, reason):
+        self.stopped = True
+        return {
+            "active": False,
+            "credentials_loaded_in_memory": False,
+            "stop_reason": reason,
+        }
+
+    async def emergency_stop(self):
+        self.emergency = True
+        return type(
+            "EmergencyResult",
+            (),
+            {
+                "model_dump": lambda self, mode: {
+                    "emergency_close": True,
+                    "closed_position_count": 1,
+                }
+            },
+        )()
+
+    def status(self):
+        return {
+            "active": self.started is not None and not self.stopped,
+            "credentials_loaded_in_memory": self.started is not None,
+            "continues_without_browser": True,
+        }
+
+
+def test_server_autonomy_can_start_without_browser_owned_interval(
+    monkeypatch,
+):
+    client, _, app = make_client(monkeypatch)
+    automation = FakeAutomation()
+    app.state.demo_automation = automation
+
+    response = client.post(
+        "/api/demo/autonomy/start",
+        json={
+            **credentials(),
+            "confirmed": True,
+            "engine_ids": ["milk", "krieg"],
+            "weighting": "performance",
+            "max_positions": 5,
+            "max_leverage": "5",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["active"] is True
+    assert response.json()["continues_without_browser"] is True
+    assert automation.started["api_key"] == "browser-demo-key"
+    assert automation.started["run_config"]["engine_ids"] == [
+        "milk",
+        "krieg",
+    ]
+    assert "browser-demo-key" not in response.text
+    assert "browser-demo-secret" not in response.text
+    assert (
+        "/api/demo/autonomy/start"
+        in {route.path for route in app.routes}
+    )
+
+
+def test_interface_can_pause_and_emergency_stop_server_autonomy(
+    monkeypatch,
+):
+    client, _, app = make_client(monkeypatch)
+    automation = FakeAutomation()
+    automation.started = {}
+    app.state.demo_automation = automation
+
+    stopped = client.post("/api/demo/autonomy/stop")
+    assert stopped.status_code == 200
+    assert stopped.json()["active"] is False
+    assert automation.stopped is True
+
+    automation.stopped = False
+    emergency = client.post("/api/demo/autonomy/emergency-stop")
+    assert emergency.status_code == 200
+    assert emergency.json()["emergency_close"] is True
+    assert automation.emergency is True
+
+
+def test_demo_status_reports_server_automation_state(monkeypatch):
+    client, _, app = make_client(monkeypatch)
+    automation = FakeAutomation()
+    automation.started = {}
+    app.state.demo_automation = automation
+
+    response = client.get("/api/demo/status")
+
+    assert response.status_code == 200
+    assert response.json()["automation"]["active"] is True
+    assert (
+        response.json()["automation"]["continues_without_browser"]
+        is True
+    )
