@@ -169,15 +169,19 @@ class BybitDemoClient:
         leverage: Decimal,
     ) -> None:
         value = format(leverage, "f")
-        await self._post(
-            "/v5/position/set-leverage",
-            {
-                "category": "linear",
-                "symbol": symbol.upper(),
-                "buyLeverage": value,
-                "sellLeverage": value,
-            },
-        )
+        try:
+            await self._post(
+                "/v5/position/set-leverage",
+                {
+                    "category": "linear",
+                    "symbol": symbol.upper(),
+                    "buyLeverage": value,
+                    "sellLeverage": value,
+                },
+            )
+        except BybitDemoError as error:
+            if not str(error).startswith("110043:"):
+                raise
 
     async def create_market_order(
         self,

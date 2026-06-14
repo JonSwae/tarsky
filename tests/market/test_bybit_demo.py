@@ -156,6 +156,31 @@ async def test_create_market_order_signs_exact_compact_body():
 
 
 @respx.mock
+async def test_set_leverage_accepts_already_configured_value():
+    mock_server_time()
+    respx.post(f"{DEMO_BASE_URL}/v5/position/set-leverage").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "retCode": 110043,
+                "retMsg": "leverage not modified",
+                "result": {},
+                "time": 1_700_000_000_000,
+            },
+        )
+    )
+
+    async with BybitDemoClient(
+        api_key="demo-public-key",
+        secret="demo-private-secret",
+    ) as client:
+        await client.set_leverage(
+            symbol="BTCUSDT",
+            leverage=Decimal("3.53"),
+        )
+
+
+@respx.mock
 async def test_demo_api_error_redacts_credentials():
     mock_server_time()
     respx.get(
