@@ -9,6 +9,7 @@ from tarsky.persistence.database import Database
 
 class FakeDemoClient:
     created_with: list[dict[str, object]] = []
+    total_equity = "100000"
 
     def __init__(self, **kwargs):
         self.created_with.append(kwargs)
@@ -22,8 +23,8 @@ class FakeDemoClient:
     async def account_snapshot(self):
         return {
             "account_type": "UNIFIED",
-            "total_equity": "100000",
-            "available_balance": "100000",
+            "total_equity": self.total_equity,
+            "available_balance": self.total_equity,
             "initial_margin": "0",
             "unrealized_pnl": "0",
         }
@@ -31,6 +32,7 @@ class FakeDemoClient:
 
 def make_client(monkeypatch):
     FakeDemoClient.created_with.clear()
+    FakeDemoClient.total_equity = "100000"
     monkeypatch.setattr("tarsky.api.BybitDemoClient", FakeDemoClient)
     database = Database("sqlite+pysqlite:///:memory:")
     app = create_app(
@@ -93,6 +95,31 @@ def test_demo_activation_persists_policy_but_not_credentials(monkeypatch):
         )
     assert "browser-demo-key" not in stored
     assert "browser-demo-secret" not in stored
+
+
+def test_demo_activation_supports_account_relative_twenty_thousand_sleeve(
+    monkeypatch,
+):
+    client, _, _ = make_client(monkeypatch)
+    FakeDemoClient.total_equity = "265921.20"
+
+    response = client.post(
+        "/api/demo/activate",
+        json={
+            **credentials(),
+            "initial_sleeve": "20000",
+            "reserve_floor": "245921.20",
+            "target_equity": "395921.20",
+        },
+    )
+
+    assert response.status_code == 200
+    policy = response.json()["policy"]
+    assert policy["initial_sleeve"] == "20000"
+    assert policy["reserve_floor"] == "245921.20"
+    assert policy["emergency_equity"] == "249921.20"
+    assert policy["entry_stop_equity"] == "255921.20"
+    assert policy["target_equity"] == "395921.20"
 
 
 def test_demo_execute_requires_explicit_confirmation(monkeypatch):
@@ -186,6 +213,7 @@ def test_server_autonomy_can_start_without_browser_owned_interval(
             "confirmed": True,
             "engine_ids": ["milk", "krieg"],
             "weighting": "performance",
+            "amount": "20000",
             "max_positions": 5,
             "max_leverage": "5",
         },
@@ -199,6 +227,7 @@ def test_server_autonomy_can_start_without_browser_owned_interval(
         "milk",
         "krieg",
     ]
+    assert automation.started["run_config"]["amount"] == "20000"
     assert "browser-demo-key" not in response.text
     assert "browser-demo-secret" not in response.text
     assert (

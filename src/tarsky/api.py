@@ -96,16 +96,15 @@ class DemoActivateRequest(DemoCredentialsRequest):
     initial_sleeve: Decimal = Field(
         default=Decimal("10000"),
         gt=0,
-        le=Decimal("10000"),
+        le=Decimal("1000000"),
     )
     reserve_floor: Decimal = Field(
         default=Decimal("90000"),
-        ge=Decimal("90000"),
-        le=Decimal("90000"),
+        ge=0,
     )
     target_equity: Decimal = Field(
         default=Decimal("180000"),
-        gt=Decimal("100000"),
+        gt=0,
     )
 
 
@@ -132,6 +131,11 @@ class DemoExecuteRequest(DemoCredentialsRequest):
 
 class DemoAutonomyStartRequest(DemoCredentialsRequest):
     confirmed: bool
+    amount: Decimal = Field(
+        default=Decimal("10000"),
+        gt=0,
+        le=Decimal("1000000"),
+    )
     max_positions: int = Field(default=5, ge=1, le=8)
     max_leverage: Decimal = Field(default=Decimal("5"), ge=1, le=10)
     default_stop_distance_pct: Decimal = Field(
@@ -279,9 +283,24 @@ def create_app(
     async def activate_demo(
         request: DemoActivateRequest,
     ) -> dict[str, object]:
+        emergency_equity = (
+            request.reserve_floor
+            + request.initial_sleeve * Decimal("0.2")
+        )
+        entry_stop_equity = (
+            request.reserve_floor
+            + request.initial_sleeve * Decimal("0.5")
+        )
+        if request.target_equity <= entry_stop_equity:
+            raise HTTPException(
+                status_code=422,
+                detail="target equity must exceed the entry-stop equity",
+            )
         policy = DemoCapitalPolicy(
             initial_sleeve=request.initial_sleeve,
             reserve_floor=request.reserve_floor,
+            entry_stop_equity=entry_stop_equity,
+            emergency_equity=emergency_equity,
             target_equity=request.target_equity,
         )
         try:
@@ -407,7 +426,7 @@ def create_app(
                 ),
                 run_config={
                     "budget_mode": "portfolio",
-                    "amount": "10000",
+                    "amount": str(request.amount),
                     "max_leverage": str(request.max_leverage),
                     "daily_loss_pct": str(request.daily_loss_pct),
                     "engine_ids": request.engine_ids,
