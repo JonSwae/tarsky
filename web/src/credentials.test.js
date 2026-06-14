@@ -5,6 +5,7 @@ import {
   clearDemoCredentials,
   loadBrowserCredentials,
   loadDemoCredentials,
+  preferredExchangeMode,
   saveBrowserCredentials,
   saveDemoCredentials,
 } from "./credentials";
@@ -74,5 +75,23 @@ describe("browser-local exchange credentials", () => {
     expect(loadBrowserCredentials(storage)).toMatchObject({
       api_key: "read-key",
     });
+  });
+
+  it("reopens in demo mode when a demo key is stored", () => {
+    const storage = fakeStorage();
+    saveBrowserCredentials(
+      {
+        environment: "mainnet",
+        api_key: "read-key",
+        secret: "read-secret",
+      },
+      storage,
+    );
+    saveDemoCredentials(
+      { api_key: "demo-key", secret: "demo-secret" },
+      storage,
+    );
+
+    expect(preferredExchangeMode(storage)).toBe("demo");
   });
 });

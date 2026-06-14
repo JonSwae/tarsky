@@ -61,7 +61,9 @@ export function DemoPanel({
   dailyLossPct,
   engineIds,
   weighting,
+  exchangeMode,
   onError,
+  onSelectDemo,
   onStarted,
 }) {
   const [status, setStatus] = useState(null);
@@ -70,6 +72,7 @@ export function DemoPanel({
   const [execution, setExecution] = useState(null);
   const [busy, setBusy] = useState("");
   const [confirmed, setConfirmed] = useState(false);
+  const [controlMessage, setControlMessage] = useState("");
 
   const refreshStatus = useCallback(async () => {
     const next = await api.demoStatus();
@@ -179,10 +182,21 @@ export function DemoPanel({
       engineIds,
     });
     if (blocker) {
+      setControlMessage(
+        !credentials?.api_key || !credentials?.secret
+          ? "No Bybit Demo key is loaded. The exchange form has been switched to Bybit Demo Trading; connect it there, then return and start."
+          : blocker,
+      );
       onError(blocker);
+      if (!credentials?.api_key || !credentials?.secret) {
+        onSelectDemo?.();
+      }
       return;
     }
     setBusy("start-autonomy");
+    setControlMessage(
+      "Verifying Bybit Demo and transferring autonomy to the Tarsky server...",
+    );
     onError("");
     try {
       await api.startDemoAutonomy(
@@ -202,7 +216,11 @@ export function DemoPanel({
       setConfirmed(false);
       await refreshStatus();
       await onStarted?.();
+      setControlMessage(
+        "Tarsky autonomy is running on the server. You may close this interface.",
+      );
     } catch (nextError) {
+      setControlMessage(nextError.message);
       onError(nextError.message);
     } finally {
       setBusy("");
@@ -211,11 +229,14 @@ export function DemoPanel({
 
   async function pauseAutonomy() {
     setBusy("pause-autonomy");
+    setControlMessage("Pausing server autonomy...");
     onError("");
     try {
       await api.stopDemoAutonomy();
       await refreshStatus();
+      setControlMessage("Tarsky autonomy is paused.");
     } catch (nextError) {
+      setControlMessage(nextError.message);
       onError(nextError.message);
     } finally {
       setBusy("");
@@ -410,6 +431,25 @@ export function DemoPanel({
                     : "Start Tarsky autonomy"}
             </button>
           </div>
+          {controlMessage ? (
+            <div
+              className={`demo-control-message ${
+                autonomous ? "success" : ""
+              }`}
+              role="status"
+            >
+              {controlMessage}
+            </div>
+          ) : null}
+          {!hasCredentials || exchangeMode !== "demo" ? (
+            <button
+              className="demo-inline-link"
+              type="button"
+              onClick={onSelectDemo}
+            >
+              Use Bybit Demo Trading connection
+            </button>
+          ) : null}
           <small className="tab-requirement">
             The Tarsky server keeps trading every 15 minutes after this tab
             closes. Reopen this interface anytime to inspect, pause, or

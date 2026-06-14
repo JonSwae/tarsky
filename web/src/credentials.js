@@ -54,3 +54,9 @@ export function saveDemoCredentials(
 export function clearDemoCredentials(storage = window.localStorage) {
   storage.removeItem(DEMO_STORAGE_KEY);
 }
+
+
+export function preferredExchangeMode(storage = window.localStorage) {
+  if (loadDemoCredentials(storage)) return "demo";
+  return loadBrowserCredentials(storage)?.environment || "mainnet";
+}

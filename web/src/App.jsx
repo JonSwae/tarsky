@@ -28,6 +28,7 @@ import {
   clearDemoCredentials,
   loadBrowserCredentials,
   loadDemoCredentials,
+  preferredExchangeMode,
   saveBrowserCredentials,
   saveDemoCredentials,
 } from "./credentials";
@@ -124,7 +125,7 @@ export function App() {
   const [connection, setConnection] = useState(null);
   const [demoConnection, setDemoConnection] = useState(null);
   const [exchangeMode, setExchangeMode] = useState(
-    () => loadBrowserCredentials()?.environment || "mainnet",
+    () => preferredExchangeMode(),
   );
   const [credentials, setCredentials] = useState(
     () => loadBrowserCredentials() || EMPTY_CREDENTIALS,
@@ -245,6 +246,17 @@ export function App() {
       setConnection(null);
     }
     setShowSecret(false);
+  }
+
+  function selectDemoConnection() {
+    setExchangeMode("demo");
+    setShowSecret(false);
+    window.requestAnimationFrame(() => {
+      document.getElementById("exchange")?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    });
   }
 
   function toggleBeforeStart(engineId) {
@@ -598,7 +610,9 @@ export function App() {
           dailyLossPct={config.daily_loss_pct}
           engineIds={enabledEngines}
           weighting={config.weighting}
+          exchangeMode={exchangeMode}
           onError={setError}
+          onSelectDemo={selectDemoConnection}
           onStarted={refresh}
         />
 
