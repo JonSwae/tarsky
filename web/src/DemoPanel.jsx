@@ -26,6 +26,23 @@ function titleCase(value) {
     .replace(/\b\w/g, (character) => character.toUpperCase());
 }
 
+export function demoAutonomyStartError({
+  credentials,
+  confirmed,
+  engineIds,
+}) {
+  if (!credentials?.api_key || !credentials?.secret) {
+    return "Paste a Bybit Demo API key and secret before starting autonomy.";
+  }
+  if (!confirmed) {
+    return "Check the demo autonomy authorization box before starting.";
+  }
+  if (!engineIds?.length) {
+    return "Select at least one agent before starting autonomy.";
+  }
+  return "";
+}
+
 function DemoMetric({ label, value, note, tone = "" }) {
   return (
     <div className={`demo-metric ${tone}`}>
@@ -156,7 +173,15 @@ export function DemoPanel({
   }
 
   async function startAutonomy() {
-    if (!connected || !confirmed) return;
+    const blocker = demoAutonomyStartError({
+      credentials,
+      confirmed,
+      engineIds,
+    });
+    if (blocker) {
+      onError(blocker);
+      return;
+    }
     setBusy("start-autonomy");
     onError("");
     try {
@@ -200,6 +225,9 @@ export function DemoPanel({
   const policy = status?.policy;
   const automation = status?.automation;
   const autonomous = Boolean(automation?.active);
+  const hasCredentials = Boolean(
+    credentials?.api_key && credentials?.secret,
+  );
   const capital = monitor?.capital;
   const policyActive = policy?.status === "active";
   const targetProgress = Math.max(
@@ -251,10 +279,15 @@ export function DemoPanel({
         <div className="demo-gate">
           <ShieldCheck size={27} weight="duotone" />
           <div>
-            <strong>Connect a Bybit Demo Trading key above</strong>
+            <strong>
+              {hasCredentials
+                ? "Stored demo key is ready for authorization"
+                : "Connect a Bybit Demo Trading key above"}
+            </strong>
             <span>
-              Create the key while your Bybit account is switched into Demo
-              Trading. Mainnet and testnet keys cannot authorize this panel.
+              {hasCredentials
+                ? "Start Tarsky autonomy will verify it directly with Bybit Demo Trading."
+                : "Create the key while your Bybit account is switched into Demo Trading. Mainnet and testnet keys cannot authorize this panel."}
             </span>
           </div>
         </div>
@@ -342,7 +375,7 @@ export function DemoPanel({
             <input
               type="checkbox"
               checked={confirmed}
-              disabled={!connected || autonomous || Boolean(busy)}
+              disabled={!hasCredentials || autonomous || Boolean(busy)}
               onChange={(event) => setConfirmed(event.target.checked)}
             />
             <span>
@@ -364,11 +397,7 @@ export function DemoPanel({
             <button
               className={autonomous ? "secondary-button" : "primary-button"}
               type="button"
-              disabled={
-                Boolean(busy) ||
-                (!autonomous &&
-                  (!connected || !confirmed || engineIds.length === 0))
-              }
+              disabled={Boolean(busy)}
               onClick={autonomous ? pauseAutonomy : startAutonomy}
             >
               {autonomous ? <Stop size={17} /> : <Play size={17} weight="fill" />}
