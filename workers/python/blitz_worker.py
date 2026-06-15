@@ -85,6 +85,10 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
             components=len(components),
             component_errors=component_errors,
             confidence=record.confidence,
+            shadow_direction=record.direction,
+            agreement=record.agreement,
+            ensemble_score=record.ensemble_score,
+            expected_return_pct=record.expected_return_pct,
         )
     stop_distance = max(record.atr_pct * CONFIG.stop_atr_multiple * 100, 0.15)
     return {
