@@ -29,18 +29,32 @@ def price_step(value: Decimal, step: Decimal, *, up: bool = False) -> Decimal:
     return (value / step).to_integral_value(rounding=rounding) * step
 
 
-def load_shadow_signals(database_path: Path, *, limit: int = 5) -> list[dict[str, Any]]:
+def load_agent_signals(
+    database_path: Path,
+    *,
+    agent: str,
+    limit: int = 5,
+) -> list[dict[str, Any]]:
     connection = sqlite3.connect(database_path)
     connection.row_factory = sqlite3.Row
     try:
+        latest_ms = connection.execute(
+            """
+            SELECT MAX(generated_at_ms)
+            FROM agent_signals
+            WHERE agent_id = ?
+            """,
+            (agent,),
+        ).fetchone()[0]
         rows = connection.execute(
             """
             SELECT rowid, symbol, category, payload
             FROM agent_signals
-            WHERE agent_id = 'blitz'
+            WHERE agent_id = ? AND generated_at_ms = ?
             ORDER BY rowid DESC
             LIMIT 100
-            """
+            """,
+            (agent, latest_ms),
         ).fetchall()
     finally:
         connection.close()
@@ -51,35 +65,52 @@ def load_shadow_signals(database_path: Path, *, limit: int = 5) -> list[dict[str
             continue
         payload = json.loads(row["payload"])
         diagnostics = payload.get("diagnostics") or {}
-        direction = diagnostics.get("shadow_direction")
-        confidence = Decimal(str(diagnostics.get("confidence") or "0"))
-        agreement = Decimal(str(diagnostics.get("agreement") or "0"))
-        if (
-            payload.get("abstain_reason") not in ALLOWED_REASONS
-            or direction not in {"long", "short"}
-            or confidence < Decimal("0.40")
-            or agreement < Decimal("1")
-        ):
+        if agent == "blitz":
+            direction = diagnostics.get("shadow_direction")
+            confidence = Decimal(str(diagnostics.get("confidence") or "0"))
+            agreement = Decimal(str(diagnostics.get("agreement") or "0"))
+            eligible = (
+                payload.get("abstain_reason") in ALLOWED_REASONS
+                and confidence >= Decimal("0.40")
+                and agreement >= Decimal("1")
+            )
+            signal_score = Decimal(
+                str(diagnostics.get("ensemble_score") or "0")
+            )
+            expected_return = Decimal(
+                str(diagnostics.get("expected_return_pct") or "0")
+            )
+            reason = payload.get("abstain_reason")
+        else:
+            direction = payload.get("side")
+            confidence = Decimal(str(payload.get("confidence") or "0"))
+            agreement = Decimal("1")
+            eligible = (
+                payload.get("abstain_reason") is None
+                and confidence >= Decimal("0.40")
+            )
+            signal_score = Decimal(str(diagnostics.get("score") or "0"))
+            expected_return = Decimal(
+                str(payload.get("expected_return") or "0")
+            )
+            reason = "accepted"
+        if direction not in {"long", "short"} or not eligible:
             continue
         selected[row["symbol"]] = {
             "symbol": row["symbol"],
             "direction": direction,
             "confidence": confidence,
             "agreement": agreement,
-            "ensemble_score": Decimal(
-                str(diagnostics.get("ensemble_score") or "0")
-            ),
-            "expected_return_pct": Decimal(
-                str(diagnostics.get("expected_return_pct") or "0")
-            ),
-            "reason": payload["abstain_reason"],
+            "signal_score": signal_score,
+            "expected_return": expected_return,
+            "reason": reason,
         }
 
     return sorted(
         selected.values(),
         key=lambda signal: (
             signal["confidence"],
-            abs(signal["ensemble_score"]),
+            abs(signal["signal_score"]),
         ),
         reverse=True,
     )[:limit]
@@ -123,6 +154,8 @@ async def wait_for_position(
 
 async def main() -> None:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--agent", choices=("blitz", "milk"), default="blitz")
+    parser.add_argument("--signal-limit", type=int, default=5)
     parser.add_argument("--trades", type=int, default=50)
     parser.add_argument("--duration-seconds", type=int, default=3600)
     parser.add_argument("--hold-seconds", type=int, default=30)
@@ -142,12 +175,16 @@ async def main() -> None:
 
     api_key = os.environ["TARSKY_DEMO_KEY"]
     secret = os.environ["TARSKY_DEMO_SECRET"]
-    signals = load_shadow_signals(args.database)
+    signals = load_agent_signals(
+        args.database,
+        agent=args.agent,
+        limit=args.signal_limit,
+    )
     if not signals:
-        raise RuntimeError("no eligible Blitz shadow signals")
+        raise RuntimeError(f"no eligible {args.agent} signals")
 
     run_token = uuid.uuid4().hex[:8]
-    link_prefix = f"tsk-b50-{run_token}"
+    link_prefix = f"tsk-{args.agent[0]}50-{run_token}"
     started_ms = time.time_ns() // 1_000_000
     deadline = time.monotonic() + args.duration_seconds
     results: list[dict[str, Any]] = []
@@ -319,6 +356,7 @@ async def main() -> None:
                             "status": "running",
                             "started_at_ms": started_ms,
                             "target_trades": args.trades,
+                            "agent": args.agent,
                             "completed_trades": len(results),
                             "signals": [
                                 {
@@ -372,6 +410,7 @@ async def main() -> None:
         "started_at_ms": started_ms,
         "completed_at_ms": time.time_ns() // 1_000_000,
         "target_trades": args.trades,
+        "agent": args.agent,
         "completed_trades": len(results),
         "initial_equity": str(initial_account["total_equity"]),
         "final_equity": str(final_account["total_equity"]),
