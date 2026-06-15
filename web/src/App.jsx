@@ -32,6 +32,10 @@ import {
   saveBrowserCredentials,
   saveDemoCredentials,
 } from "./credentials";
+import {
+  startTarskyControl,
+  stopTarskyControl,
+} from "./runControl";
 
 const ENGINE_LABELS = {
   milk: "Milk",
@@ -69,7 +73,12 @@ function titleCase(value) {
 }
 
 function StatusPill({ state = "idle" }) {
-  const label = state === "running" ? "Running" : titleCase(state);
+  const label =
+    state === "running"
+      ? "Running"
+      : state === "analysis"
+        ? "Analysis only"
+        : titleCase(state);
   return <span className={`status-pill status-${state}`}>{label}</span>;
 }
 
@@ -124,6 +133,7 @@ export function App() {
   const [showSecret, setShowSecret] = useState(false);
   const [connection, setConnection] = useState(null);
   const [demoConnection, setDemoConnection] = useState(null);
+  const [demoStatus, setDemoStatus] = useState(null);
   const [exchangeMode, setExchangeMode] = useState(
     () => preferredExchangeMode(),
   );
@@ -144,12 +154,14 @@ export function App() {
   });
 
   const refresh = useCallback(async () => {
-    const [nextPreflight, nextDashboard] = await Promise.all([
+    const [nextPreflight, nextDashboard, nextDemoStatus] = await Promise.all([
       api.preflight(),
       api.dashboard(),
+      api.demoStatus(),
     ]);
     setPreflight(nextPreflight);
     setDashboard(nextDashboard);
+    setDemoStatus(nextDemoStatus);
     if (nextDashboard.active_run?.config?.engine_ids) {
       setEnabledEngines(nextDashboard.active_run.config.engine_ids);
     }
@@ -166,10 +178,19 @@ export function App() {
   const activeRun = dashboard.active_run;
   const portfolio = dashboard.portfolio;
   const isRunning = activeRun?.status === "running";
-  const runStatus = activeRun?.status || "idle";
+  const demoAutonomous = Boolean(demoStatus?.automation?.active);
   const engineHealth = dashboard.engines || {};
   const positions = dashboard.positions || [];
   const isDemoMode = exchangeMode === "demo";
+  const runStatus = isDemoMode
+    ? demoAutonomous
+      ? "running"
+      : isRunning
+        ? "analysis"
+        : "idle"
+    : activeRun?.status || "idle";
+  const needsDemoAutonomy = isDemoMode && !demoAutonomous;
+  const showStartControl = !isRunning || needsDemoAutonomy;
   const selectedCredentials = isDemoMode ? demoCredentials : credentials;
   const selectedConnection = isDemoMode ? demoConnection : connection;
 
@@ -282,6 +303,24 @@ export function App() {
     }
   }
 
+  async function startTarsky() {
+    return startTarskyControl({
+      client: api,
+      demoMode: isDemoMode,
+      demoCredentials,
+      config,
+      enabledEngines,
+      confirmDemo: (message) => window.confirm(message),
+    });
+  }
+
+  async function stopTarsky() {
+    return stopTarskyControl({
+      client: api,
+      demoAutonomous,
+    });
+  }
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -351,26 +390,26 @@ export function App() {
               <ArrowClockwise size={20} />
             </button>
             <StatusPill state={runStatus} />
-            {!isRunning ? (
+            {showStartControl ? (
               <button
                 className="primary-button"
                 type="button"
                 disabled={busy || enabledEngines.length === 0}
-                onClick={() =>
-                  perform("start", () =>
-                    api.start({ ...config, engine_ids: enabledEngines }),
-                  )
-                }
+                onClick={() => perform("start", startTarsky)}
               >
                 <Play size={18} weight="fill" />
-                {busy === "start" ? "Starting" : "Run Tarsky"}
+                {busy === "start"
+                  ? "Starting"
+                  : needsDemoAutonomy
+                    ? "Run Tarsky Demo"
+                    : "Run Tarsky"}
               </button>
             ) : (
               <button
                 className="secondary-button"
                 type="button"
                 disabled={busy}
-                onClick={() => perform("stop", api.stop)}
+                onClick={() => perform("stop", stopTarsky)}
               >
                 <Stop size={18} weight="fill" />
                 Stop
